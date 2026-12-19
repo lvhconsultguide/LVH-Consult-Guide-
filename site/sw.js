@@ -12,6 +12,7 @@ var SHELL = [
   "/app.js",
   "/config.js",
   "/tel.js",
+  "/format.js",
   "/words.js",
   "/medwords.js",
   "/learned.js",

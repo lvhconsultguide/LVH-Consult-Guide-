@@ -37,6 +37,6 @@ window.APP_CONFIG = {
   // Nothing is uploaded by the app itself. Leave empty to hide the links.
   SCREENSHOT_EMAIL: "lvhconsultguide@gmail.com",
 
-  // Warn on the home page when the weekly copy hasn't run for this many days.
+  // Warn on the home page when the daily sync hasn't run for this many days.
   STALE_DAYS: 10,
 };

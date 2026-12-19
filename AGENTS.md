@@ -13,7 +13,7 @@ Guide, a Word file on Google Drive (file id `1azyiwWv6TG8F8QMOVBx5d8PVb4TnA756`)
 
 ```
 Google Drive .docx
-   │  weekly GitHub Action (.github/workflows/sync.yml, Mon ~06:00 Sydney, or run by hand)
+   │  daily GitHub Action (.github/workflows/sync.yml, ~06:00 Sydney, or run by hand)
    ▼
 scripts/download.py ─► converter/convert.py ─► converter/guards.py ─► commit data/guide.json
                                                                            │
@@ -37,10 +37,10 @@ personal username). Don't re-add a Pages deploy.
 5. **Tests use only the synthetic fixture** (`converter/tests/conftest.py`), with made-up
    names and fake `0400…` numbers. Never put the real guide or real mobiles in tests.
 6. **Keep the unofficial disclaimer ("Not endorsed by SWSLHD or NSW Health"); no login, analytics, cookies or trackers.**
-   The Liverpool Hospital shield crest is used in the header and app icons. Checklist ticks stay in memory only. The only things stored (localStorage, never sent anywhere)
+   The Liverpool Hospital shield crest is used in the header and app icons. Checklist ticks are kept in `sessionStorage` (`lvh-checks`, tab session only, auto-expires after 30 minutes or on Reset; zero patient data). The only things stored in `localStorage` (never sent anywhere)
    are `lvh-pinned` (specialties pinned to home), `lvh-learned` (word fixes learnt from Tidy with AI or the user's own corrections: word pairs only), `lvh-sortrules` (sentence leads the user moved to another box: never sent) and `lvh-calls` ("Prepare your call" stories, per
    specialty, deleted 12 hours after the last edit or on "Clear all"). "Recently viewed" (`lvh-recent`) was
-   removed; app.js deletes any old copy. The call builder sends nothing, except the opt-in "Tidy with AI" (below): the phone strips identifiers (`ISBAR.scrub`: titled names, MRNs/long numbers, dates of birth, mobiles, emails), shows the exact text, and only on Send posts it to `/api/tidy` (Google Gemini free tier, which may use it to improve Google's products; the UI and About say so). Users are told not to include patient identifiers.
+   removed; app.js deletes any old copy. The call builder sends nothing, except the opt-in "Tidy with AI" (below): the phone strips identifiers (`ISBAR.scrub`: titled/named patients, MRNs/Medicare/long numbers, numeric & written dates of birth, mobiles/landlines, emails), highlights removed tokens in the exact preview, requires an extra check when identifiers were stripped, and only on Send posts it to `/api/tidy` (Google Gemini free tier, which may use it to improve Google's products; the UI and About say so). Users are told not to include patient identifiers.
    Its Dictate button uses the browser's speech recognition (Apple/Google may process audio, like the
    keyboard mic; the UI says so). `vercel.json` Permissions-Policy allows `microphone=(self)` for it.
 7. Names in the guide are shown as written (it's an LVH guide). Redaction exists
@@ -54,6 +54,7 @@ personal username). Don't re-add a Pages deploy.
 | `converter/convert.py` | .docx → JSON. Reads raw Word XML (sees through content controls, smart tags, hyperlinks, tracked changes, nested layout tables). `--report FILE` writes what it saw for specialties missing contacts. |
 | `converter/guards.py` | Publish checks: ≥30 specialties, ≤3 dropped (unless `--allow-big-drop`), none missing while still in the index, every specialty has in-hours + after-hours, 5 standard sections non-empty (Drug Approvals exempt), How to refer has 4 sections + 5 ISBAR rows, name-leak check, size within ±40%. |
 | `converter/phones.py` + `site/tel.js` | The tap-to-call rule. **Must stay identical**; both are checked against `converter/tests/tel_cases.json`. |
+| `site/format.js` | Shared rich-text, Switch-link, and contact-line formatter used by both `site/app.js` and `scripts/prerender.js` (tested by `tests/format.test.js`). |
 | `converter/summarise.py` | "What changed" text for the commit message and `CHANGELOG.md`. |
 | `scripts/download.py` | Drive download with the service account (`GDRIVE_SA_JSON` secret). |
 | `scripts/build.sh` | Copies `site/` + `data/guide.json` into `_site/`, stamps the service-worker cache version, runs `prerender.js`. |
@@ -66,7 +67,7 @@ personal username). Don't re-add a Pages deploy.
 | Offline badge, search | The footer shows "✓ Saved on this phone: works without signal" once the service worker controls the page and the shell + guide are cached, or a red "No signal" line when offline. Search: `SEARCH_ALIASES` also holds problem words (search ranking only); text hits rank by number of mentions; with no match, `suggestQuery()` swaps unknown words for the nearest guide/alias word (edit distance 1, or 2 for 8+ letters) and says "Showing results for …". |
 | `.github/workflows/uptime.yml` | Every 3 hours: home page, guide.json (≥30 specialties, synced ≤10 days ago), sw.js, `/api/tidy` and `/api/learn` ready. Opens/comments a `site-down` issue on failure and closes it when fine. What to do: `docs/CHECKLIST.md` (one-page maintainer checklist). |
 | `vercel.json` | Vercel build settings and cache headers (`sw.js` and `data/` are `no-cache`). |
-| `.github/workflows/` | `sync.yml` (weekly sync, opens/updates a `sync-failed` issue on failure), `ci.yml` (tests on every push). |
+| `.github/workflows/` | `sync.yml` (daily sync, heartbeat every ≥6 days when unchanged, opens/updates `sync-failed` on failure and `guide-warnings` on non-blocking warnings), `ci.yml` (tests on every push). |
 
 ### Tap-to-call rule
 - 5 digits starting with 8 → `tel:02873` + number (`EXT_PREFIX = "873"` in `site/config.js`
@@ -90,6 +91,7 @@ Change it in **both** files and add a case to `tel_cases.json`.
 pip install -r converter/requirements.txt
 python -m pytest -q converter/tests          # 41 tests
 node tests/tel.test.js                        # tel.js ↔ phones.py parity
+node --test tests/format.test.js              # shared contact & switch formatter
 node --test tests/isbar.test.js               # call builder (ISBAR sorting)
 node --test tests/tidy.test.js                # Tidy with AI (scrub, api/tidy.js)
 node --test tests/learn.test.js               # learnt word fixes (learned.js, api/learn.js)
@@ -110,8 +112,9 @@ python converter/guards.py /tmp/guide.json --previous data/guide.json
   sync: Actions → **Weekly sync** → Run workflow.
 - The installed app updates itself; nobody needs to reinstall. `app.js` checks for a new service
   worker on every open, when the app comes back to the front, and hourly while it's open. A new
-  version reloads the page at once if the app was opened in the last 10 seconds, otherwise at the
-  next return to the front, so nobody loses their place. `guide.json` is fetched network-first on
+  version reloads automatically only within 3 seconds of launch before the user interacts; otherwise
+  it shows a dismissible "Reload / Later" banner and reloads safely when returning to the front
+  (unless dictation or call-builder typing is active). `guide.json` is fetched network-first on
   open and re-checked after 15 minutes in the background. Reinstalling is only needed for
   home-screen metadata (icon, name, status-bar style), which iOS reads once.
 - If you add a file the app needs offline, add it to `SHELL` in `site/sw.js`.
@@ -128,7 +131,7 @@ python converter/guards.py /tmp/guide.json --previous data/guide.json
 ## Time of day and Switch
 - A specialty's in-hours window comes from its own label ("In hours (0830-1630)", ASCII hyphen or
   en/em-dash). Labels without explicit `HHMM-HHMM` times (e.g. "dependant on team", bare "In hours",
-  "24 hours", or "0800-0800") get no marker and stay in guide order. Outside an explicit window, all
+  "24 hours", or "0800-0800") stay in guide order with a quiet neutral badge ("24h" or "Check hours"). Outside an explicit window, all
   weekend, and on NSW public holidays (`nswHolidays()` in app.js), After hours moves to the top with a
   "Now" badge (Sydney time via `Intl`, re-checked every minute). Nothing is ever hidden.
 - Every "Switch"/"switchboard" in the guide text becomes a call pill for `SWITCH_NUMBER` in
@@ -139,15 +142,17 @@ python converter/guards.py /tmp/guide.json --previous data/guide.json
   `nephrology`, `maxfax`, `aps`, `mtp`, `ctvs`, etc.) for search ranking only; clinical text is never altered.
 
 ## Freshness, "What changed" and sync checks
-- The sync commits every week, even with no change ("Weekly check: no changes in the guide"), so
-  `synced_at` stays current. The date is shown once, in the footer ("Guide last updated …"). The home page shows a
-  red "may be out of date" warning when `synced_at` is older than `STALE_DAYS` (config.js, 10).
+- The sync runs daily and commits immediately when the guide changes; on unchanged days it commits a
+  heartbeat once `synced_at` is ≥6 days old so `synced_at` stays well inside `STALE_DAYS` (config.js, 10).
+  The date is shown once, in the footer ("Guide last updated …"). The home page shows a
+  red "may be out of date" warning when `synced_at` is older than `STALE_DAYS` (10).
 - `summarise.py --write` adds a `changes` block to guide.json: per specialty, the contact lines
   added and removed. The app shows it for 14 days (home card + a note on the specialty page).
-  A no-change week keeps the previous block.
+  A no-change sync keeps the previous block.
 - `guards.py` `content_checks()` stops the sync (site keeps the last good copy) on in-hours times
   it can't read or numbers that can't be real (9-digit mobiles, 6-7 digit runs…). Unbalanced
-  brackets are only warnings, listed on the Action run's summary page.
+  brackets and "as above" near-misses are warnings, listed on the Action run's summary page and
+  tracked in a single deduplicated `guide-warnings` issue.
 
 ## Security headers
 - `vercel.json` sends a strict Content-Security-Policy: only this site's own scripts, styles,

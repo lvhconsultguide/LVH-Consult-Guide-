@@ -21,82 +21,38 @@ const SITE = (process.argv[3] || process.env.SITE_URL || "https://lvh-consult-gu
 const root = path.join(__dirname, "..");
 const guide = JSON.parse(fs.readFileSync(path.join(out, "data/guide.json"), "utf8"));
 
-// The tap-to-call rule, exactly as the browser runs it.
+// The tap-to-call and contact formatting rules, exactly as the browser runs them.
 const ctx = { window: {} };
 vm.runInNewContext(fs.readFileSync(path.join(root, "site/config.js"), "utf8"), ctx);
 vm.runInNewContext(fs.readFileSync(path.join(root, "site/tel.js"), "utf8"), ctx);
+vm.runInNewContext(fs.readFileSync(path.join(root, "site/format.js"), "utf8"), ctx);
 const CFG = ctx.window.APP_CONFIG || {};
-const splitLine = ctx.window.ConsultTel.splitLine;
-const SWITCH = (CFG.SWITCH_NUMBER || "").replace(/\s/g, "");
-const OTHER_SWITCHES = Object.keys(CFG.OTHER_SWITCHES || {}).map((name) => ({
-  name, num: String(CFG.OTHER_SWITCHES[name] || "").replace(/\s/g, ""), re: new RegExp("\\b" + name + "\\b", "i"),
-})).filter((x) => x.num);
-const OTHER_HOSP = /\b(fairfield|campbelltown|bankstown|bowral|camden)\b/i;
-const DESK_ONLY_RE = /\b([45]\d{4}|SD\s*\d{4}|2222)\b/i;
+const FMT = ctx.window.ConsultFormat;
 
 const GROUP_LABEL = { medical: "Medical", surgical: "Surgical", critical: "Critical care", other: "Other" };
 const DISCLAIMER = "Unofficial guide for Liverpool Hospital JMOs. Not endorsed by SWSLHD or NSW Health. " +
-  "Content comes from the JMO Specialty Consult & Referral Guide and updates weekly; it may be out of date. " +
+  "Content comes from the JMO Specialty Consult & Referral Guide and updates daily; it may be out of date. " +
   "Always follow local policy and senior advice. For an unwell patient, call a MET (2222).";
 // Addresses already used by the site's own files.
-const RESERVED = new Set(["index", "data", "icons", "fonts", "sitemap", "robots", "sw", "app", "config", "tel", "styles",
-  "manifest", "apple-touch-icon", "apple-touch-icon-precomposed", "about", "refer"]);
+const RESERVED = new Set(["index", "data", "icons", "fonts", "sitemap", "robots", "sw", "app", "config", "tel", "format",
+  "words", "medwords", "learned", "isbar", "styles", "manifest", "apple-touch-icon", "apple-touch-icon-precomposed", "about", "refer"]);
 
 const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const PHONE_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z"/></svg>';
 const CHEVRON_SVG = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 9l6 6 6-6"/></svg>';
 
-const fmtDial = (num) => num.length === 10 ? ` (${num.slice(0, 2)}) ${num.slice(2, 6)} ${num.slice(6)}` : ` ${num}`;
-function lineSwitches(line) {
-  const hits = [];
-  for (const sw of OTHER_SWITCHES) {
-    const m = sw.re.exec(line);
-    if (m) hits.push({ name: sw.name, num: sw.num, idx: m.index });
-  }
-  if (hits.length) return hits.sort((a, b) => a.idx - b.idx);
-  if (OTHER_HOSP.test(line)) return [];
-  return SWITCH ? [{ name: "Liverpool", num: SWITCH }] : [];
+function renderTokens(tokens) {
+  return tokens.map((t) => t.type === "tel"
+    ? `<a class="tel" href="${esc(t.href)}" aria-label="${esc(t.label)}">${PHONE_SVG}${esc(t.text)}</a>`
+    : esc(t.text)).join("");
 }
-function switchHtml(text, targets) {
-  if (!targets || !targets.length) return esc(text);
-  const re = /\bswitch(?:board)?\b/gi;
-  let out = "", pos = 0, m;
-  while ((m = re.exec(text))) {
-    if (m.index > pos) out += esc(text.slice(pos, m.index));
-    if (targets.length === 1) {
-      const t = targets[0];
-      out += `<a class="tel" href="tel:${esc(t.num)}" aria-label="${esc("Call " + t.name + " switchboard, dials" + fmtDial(t.num))}">${PHONE_SVG}${esc(m[0])}</a>`;
-    } else {
-      out += targets.map((t) =>
-        `<a class="tel" href="tel:${esc(t.num)}" aria-label="${esc("Call " + t.name + " switchboard, dials" + fmtDial(t.num))}">${PHONE_SVG}${esc(t.name + " " + m[0])}</a>`
-      ).join(" / ");
-    }
-    pos = m.index + m[0].length;
-  }
-  if (pos < text.length) out += esc(text.slice(pos));
-  return out;
-}
-function rich(line) {
-  const targets = lineSwitches(line);
-  return splitLine(line).map((p) => {
-    if (!p.tel) return switchHtml(p.text, targets);
-    let label = "Call " + p.text;
-    if (p.tel.indexOf("tel:02") === 0 && p.text.replace(/\D/g, "").length === 5) {
-      label += ", dials (02) " + p.tel.slice(6, 10) + " " + p.tel.slice(10);
-    }
-    return `<a class="tel" href="${esc(p.tel)}" aria-label="${esc(label)}">${PHONE_SVG}${esc(p.text)}</a>`;
-  }).join("");
-}
+function rich(line) { return renderTokens(FMT.parseRich(line)); }
 function contactLine(line) {
-  const i = line.lastIndexOf(": ");
-  if (i > 0 && i < line.length - 2) {
-    const label = line.slice(0, i), val = line.slice(i + 2);
-    if (/[0-9]/.test(val) && val.length <= 28 && !/[0-9]{4,}/.test(label)) {
-      return `<div class="cline"><span class="lbl">${esc(label)}</span><span class="val">${rich(val)}</span></div>`;
-    }
+  const row = FMT.parseContactLine(line);
+  if (row.kind === "pair") {
+    return `<div class="cline"><span class="lbl">${esc(row.label)}</span><span class="val">${renderTokens(row.tokens)}</span></div>`;
   }
-  const hasTel = splitLine(line).some((p) => p.tel);
-  return `<div class="cline full${hasTel ? " has-tel" : ""}">${rich(line)}</div>`;
+  return `<div class="cline full${row.hasTel ? " has-tel" : ""}">${renderTokens(row.tokens)}</div>`;
 }
 function contactBlock(entry, title, cls) {
   if (!entry || !entry.lines.length) return "";
@@ -125,7 +81,7 @@ function specialtyBody(s) {
   const allLines = []
     .concat((c.inHours && c.inHours.lines) || [], (c.afterHours && c.afterHours.lines) || [], (c.pathway && c.pathway.lines) || [])
     .concat(...(c.extra || []).map((e) => e.lines || []));
-  const hint = allLines.some((l) => DESK_ONLY_RE.test(l))
+  const hint = FMT.hasDeskOnly(allLines)
     ? `<p class="contacts-hint">Pagers (4xxxx/5xxxx), speed dials (SD) and 2222 need a hospital phone — or tap Switch.</p>` : "";
   let html = `<section class="card contacts" aria-label="Who to call">` +
     contactBlock(c.inHours, "In hours") + contactBlock(c.afterHours, "After hours") +
@@ -189,6 +145,7 @@ ${body}
 </div>
 <script src="/config.js"></script>
 <script src="/tel.js"></script>
+<script src="/format.js"></script>
 <script src="/words.js"></script>
 <script src="/medwords.js"></script>
 <script src="/learned.js"></script>

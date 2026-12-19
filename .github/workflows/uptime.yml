@@ -34,7 +34,7 @@ jobs:
             synced=$(jq -r '.synced_at // empty' guide.json)
             if [ -n "$synced" ]; then
               age=$(( ( $(date +%s) - $(date -d "$synced" +%s) ) / 86400 ))
-              [ "$age" -le 10 ] || fail="$fail\n- The guide was last synced $age days ago (the weekly sync may be failing)"
+              [ "$age" -le 10 ] || fail="$fail\n- The guide was last synced $age days ago (the daily sync may be failing)"
             fi
           else
             fail="$fail\n- guide.json didn't load"

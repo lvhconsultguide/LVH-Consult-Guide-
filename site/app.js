@@ -7,14 +7,14 @@
  *   #/about       About + install instructions
  *
  * All guide text comes from data/guide.json and is inserted as text, never
- * as HTML. Checklist ticks are kept in memory only and reset on leaving.
+ * as HTML. Checklist ticks stay in this tab's session only (30-minute expiry).
  */
 (function () {
   "use strict";
 
   var CFG = window.APP_CONFIG || {};
   var DISCLAIMER = "Unofficial guide for Liverpool Hospital JMOs. Not endorsed by SWSLHD or NSW Health. " +
-    "Content comes from the JMO Specialty Consult & Referral Guide and updates weekly; it may be out of date. " +
+    "Content comes from the JMO Specialty Consult & Referral Guide and updates daily; it may be out of date. " +
     "Always follow local policy and senior advice. For an unwell patient, call a MET (2222).";
   var GROUP_LABEL = { medical: "Medical", surgical: "Surgical", critical: "Critical care", other: "Other" };
   var TABS = [["medical", "Medical"], ["surgical", "Surgical"], ["other", "Other"]];
@@ -80,78 +80,21 @@
     return s;
   }
 
-  /* ---------- phone numbers (rule lives in tel.js) ---------- */
-  var splitLine = window.ConsultTel.splitLine;
-  var SWITCH = (CFG.SWITCH_NUMBER || "").replace(/\s/g, "");
-  var OTHER_SWITCHES = Object.keys(CFG.OTHER_SWITCHES || {}).map(function (name) {
-    return { name: name, num: String(CFG.OTHER_SWITCHES[name] || "").replace(/\s/g, ""), re: new RegExp("\\b" + name + "\\b", "i") };
-  }).filter(function (x) { return x.num; });
-  var OTHER_HOSP = /\b(fairfield|campbelltown|bankstown|bowral|camden)\b/i;
-  var DESK_ONLY_RE = /\b([45]\d{4}|SD\s*\d{4}|2222)\b/i;
-  function fmtDial(num) {
-    return num.length === 10 ? " (" + num.slice(0, 2) + ") " + num.slice(2, 6) + " " + num.slice(6) : " " + num;
-  }
-  function lineSwitches(line) {
-    var hits = [];
-    OTHER_SWITCHES.forEach(function (sw) {
-      var m = sw.re.exec(line);
-      if (m) hits.push({ name: sw.name, num: sw.num, idx: m.index });
+  /* ---------- phone numbers & contact lines (rules live in tel.js + format.js) ---------- */
+  var FMT = window.ConsultFormat;
+  function renderTokens(tokens) {
+    return tokens.map(function (t) {
+      if (t.type !== "tel") return t.text;
+      return h("a", { class: "tel", href: t.href, "aria-label": t.label }, icon("phone", 14), t.text);
     });
-    if (hits.length) {
-      hits.sort(function (a, b) { return a.idx - b.idx; });
-      return hits;
-    }
-    if (OTHER_HOSP.test(line)) return [];
-    return SWITCH ? [{ name: "Liverpool", num: SWITCH }] : [];
   }
-  function richText(line) {
-    var targets = lineSwitches(line);
-    var out = [];
-    splitLine(line).forEach(function (p) {
-      if (!p.tel) { out = out.concat(switchText(p.text, targets)); return; }
-      var label = "Call " + p.text;
-      if (p.tel.indexOf("tel:02") === 0 && p.text.replace(/\D/g, "").length === 5) {
-        label += ", dials (02) " + p.tel.slice(6, 10) + " " + p.tel.slice(10);
-      }
-      out.push(h("a", { class: "tel", href: p.tel, "aria-label": label }, icon("phone", 14), p.text));
-    });
-    return out;
-  }
-  // "Switch" / "switchboard" -> call button(s) for Liverpool, or for the hospital(s)
-  // named on the line (Fairfield, Campbelltown, Bankstown).
-  function switchText(text, targets) {
-    if (!targets || !targets.length) return [text];
-    var out = [], re = /\bswitch(?:board)?\b/gi, pos = 0, m;
-    while ((m = re.exec(text))) {
-      if (m.index > pos) out.push(text.slice(pos, m.index));
-      if (targets.length === 1) {
-        var t = targets[0];
-        out.push(h("a", { class: "tel", href: "tel:" + t.num, "aria-label": "Call " + t.name + " switchboard, dials" + fmtDial(t.num) },
-          icon("phone", 14), m[0]));
-      } else {
-        targets.forEach(function (t, i) {
-          if (i) out.push(" / ");
-          out.push(h("a", { class: "tel", href: "tel:" + t.num, "aria-label": "Call " + t.name + " switchboard, dials" + fmtDial(t.num) },
-            icon("phone", 14), t.name + " " + m[0]));
-        });
-      }
-      pos = m.index + m[0].length;
-    }
-    if (pos < text.length) out.push(text.slice(pos));
-    return out;
-  }
-  // "Ward Consults: 49459" -> label + value, when the value looks like a number or route.
+  function richText(line) { return renderTokens(FMT.parseRich(line)); }
   function contactLine(line) {
-    var i = line.lastIndexOf(": ");
-    if (i > 0 && i < line.length - 2) {
-      var label = line.slice(0, i), val = line.slice(i + 2);
-      if (/[0-9]/.test(val) && val.length <= 28 && !/[0-9]{4,}/.test(label)) {
-        return h("div", { class: "cline" }, h("span", { class: "lbl" }, label), h("span", { class: "val" }, richText(val)));
-      }
+    var row = FMT.parseContactLine(line);
+    if (row.kind === "pair") {
+      return h("div", { class: "cline" }, h("span", { class: "lbl" }, row.label), h("span", { class: "val" }, renderTokens(row.tokens)));
     }
-    var parts = richText(line);
-    var hasTel = parts.some(function (x) { return typeof x !== "string"; });
-    return h("div", { class: "cline full" + (hasTel ? " has-tel" : "") }, parts);
+    return h("div", { class: "cline full" + (row.hasTel ? " has-tel" : "") }, renderTokens(row.tokens));
   }
 
   /* ---------- helpers ---------- */
@@ -247,7 +190,7 @@
     p.className = "offline-note";
     p.textContent = "";
     if (!("caches" in window) || !navigator.serviceWorker || !navigator.serviceWorker.controller) return;
-    Promise.all(["/", "/app.js", "/isbar.js", "/data/guide.json"].map(function (u) { return caches.match(u); }))
+    Promise.all(["/", "/app.js", "/format.js", "/isbar.js", "/data/guide.json"].map(function (u) { return caches.match(u); }))
       .then(function (hits) {
         if (!p.isConnected && p.parentNode) return;
         var ok = hits.every(Boolean);
@@ -271,6 +214,7 @@
       if (m) { m.setAttribute("tabindex", "-1"); m.focus(); }
     } }, "Skip to content"));
     add(app, nodes);
+    if (reloadPending && !updateDismissed) showUpdateBanner();
     if (focusTitle) {
       var t = document.getElementById("page-title");
       if (t) t.focus({ preventScroll: true });
@@ -536,14 +480,14 @@
         h("span", null, h("strong", null, "Add to your home screen"), h("span", { class: "small" }, "Opens like an app and works with no signal"))),
         icon("chevron", 18)),
       h("div", null, installButton(), stepsList(),
-        h("p", { class: "note" }, "Open it from the new icon from then on. It updates itself each week.")));
+        h("p", { class: "note" }, "Open it from the new icon from then on. It updates daily automatically.")));
   }
   // About: the same steps, always shown.
   function installSteps() {
     return h("section", { class: "card prose", id: "install" },
       h("h2", null, "Add to your home screen"),
       h("p", { class: "mt8" }, isInstalled()
-        ? "You’re using the home-screen version. It works with no signal and updates itself each week."
+        ? "You’re using the home-screen version. It works with no signal and updates daily automatically."
         : "Once added, the guide opens like an app, full screen, and works with no signal."),
       isInstalled() ? null : [installButton(), stepsList()]);
   }
@@ -601,6 +545,13 @@
     var start = +m[1] * 60 + +m[2], end = +m[3] * 60 + +m[4];
     if (start === end) return null;
     return { start: start, end: end };
+  }
+  function is24Hours(label) {
+    label = label || "";
+    if (/24\s*h/i.test(label)) return true;
+    var m = label.match(/(\d{2})(\d{2})\s*[-–—]\s*(\d{2})(\d{2})/);
+    if (!m) return false;
+    return (+m[1] * 60 + +m[2]) === (+m[3] * 60 + +m[4]);
   }
   function isAfterHours(win, now) {
     if (now.day === 0 || now.day === 6 || isPublicHoliday(now)) return true;
@@ -689,6 +640,35 @@
   readCalls();   // drop expired notes on every open
   setInterval(readCalls, 10 * 6e4);
 
+  /* ---------- checklist ticks (this tab session only, expires after 30 minutes) ---------- */
+  var CHECK_KEY = "lvh-checks", CHECK_TTL_MS = 30 * 6e4;
+  function readChecks() {
+    var all;
+    try { all = JSON.parse(sessionStorage.getItem(CHECK_KEY) || "{}"); } catch (e) { all = {}; }
+    if (!all || typeof all !== "object" || Array.isArray(all)) all = {};
+    var now = Date.now(), changed = false;
+    Object.keys(all).forEach(function (id) {
+      var x = all[id];
+      if (!x || typeof x.t !== "number" || !Array.isArray(x.idx) || now - x.t > CHECK_TTL_MS || x.t > now + 6e4) {
+        delete all[id]; changed = true;
+      }
+    });
+    if (changed) writeChecks(all);
+    return all;
+  }
+  function writeChecks(all) {
+    try {
+      if (Object.keys(all).length) sessionStorage.setItem(CHECK_KEY, JSON.stringify(all));
+      else sessionStorage.removeItem(CHECK_KEY);
+    } catch (e) { /* private mode or storage off */ }
+  }
+  function saveCheck(id, idx, total) {
+    var all = readChecks();
+    if (!idx.length) delete all[id];
+    else all[id] = { idx: idx, n: total, t: Date.now() };
+    writeChecks(all);
+  }
+
   function specialtiesFor(ids) {
     return ids.map(function (id) {
       return guide.specialties.find(function (s) { return s.id === id; });
@@ -761,9 +741,25 @@
       type: "button", class: "clear", "aria-label": "Clear search", hidden: !state.query,
       onclick: function (e) { e.preventDefault(); setQuery(""); input.focus(); },
     }, icon("x", 18));
+    var resultLinks = [], activeIdx = -1;
+    function setActive(next) {
+      if (!resultLinks.length) { activeIdx = -1; input.removeAttribute("aria-activedescendant"); return; }
+      if (activeIdx >= 0 && resultLinks[activeIdx]) resultLinks[activeIdx].classList.remove("is-active");
+      activeIdx = next;
+      if (activeIdx >= 0 && resultLinks[activeIdx]) {
+        resultLinks[activeIdx].classList.add("is-active");
+        resultLinks[activeIdx].scrollIntoView({ block: "nearest" });
+        input.setAttribute("aria-activedescendant", resultLinks[activeIdx].id);
+      } else {
+        input.removeAttribute("aria-activedescendant");
+      }
+    }
     function setQuery(v) { input.value = v; state.query = v; draw(); }
     function draw() {
       body.textContent = "";
+      resultLinks = [];
+      activeIdx = -1;
+      input.removeAttribute("aria-activedescendant");
       var searching = !!state.query.trim();
       clear.hidden = !state.query;
       if (main) main.classList.toggle("searching", searching);
@@ -780,10 +776,14 @@
         var shownQ = alt || state.query;
         if (alt) add(body, h("p", { class: "search-alt" }, "No matches for “" + state.query.trim() + "”. Showing results for “" + alt + "”."));
         add(body, h("p", { class: "section-title", role: "status" }, res.length + (res.length === 1 ? " match" : " matches")));
-        add(body, h("ul", { class: "results" }, res.map(function (r) {
-          return h("li", null, h("a", specialtyLink(r.s.id),
-            h("strong", null, highlight(r.s.name, shownQ)),
-            snippetNode(r.snippet, shownQ) || h("span", null, GROUP_LABEL[r.s.group])));
+        add(body, h("ul", { class: "results", id: "search-results" }, res.map(function (r, idx) {
+          var a = h("a", Object.assign({ id: "res-" + idx }, specialtyLink(r.s.id)),
+            h("strong", null,
+              h("span", { class: "sr-only" }, r.s.name),
+              h("span", { "aria-hidden": "true" }, highlight(r.s.name, shownQ))),
+            snippetNode(r.snippet, shownQ) || h("span", null, GROUP_LABEL[r.s.group]));
+          resultLinks.push(a);
+          return h("li", null, a);
         })));
         return;
       }
@@ -822,7 +822,19 @@
     }
     input.addEventListener("input", function () { state.query = input.value; draw(); });
     input.addEventListener("keydown", function (e) {
-      if (e.key === "Escape" && input.value) { e.preventDefault(); setQuery(""); }
+      if (e.key === "Escape" && input.value) { e.preventDefault(); setQuery(""); return; }
+      if (!resultLinks.length) return;
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        setActive(activeIdx < resultLinks.length - 1 ? activeIdx + 1 : 0);
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        setActive(activeIdx > 0 ? activeIdx - 1 : resultLinks.length - 1);
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+        var target = resultLinks[activeIdx >= 0 ? activeIdx : 0];
+        if (target) target.click();
+      }
     });
 
     var searchBox = h("label", { class: "search" }, icon("search", 18), input, clear);
@@ -882,7 +894,7 @@
     var allContactLines = [];
     ["inHours", "afterHours", "pathway"].forEach(function (k) { if (c[k]) allContactLines = allContactLines.concat(c[k].lines); });
     (c.extra || []).forEach(function (e) { allContactLines = allContactLines.concat(e.lines); });
-    var hasDeskOnly = allContactLines.some(function (l) { return DESK_ONLY_RE.test(l); });
+    var hasDeskOnly = FMT.hasDeskOnly(allContactLines);
     if (hasDeskOnly) {
       blocks.push(h("p", { class: "contacts-hint" },
         "Pagers (4xxxx/5xxxx), speed dials (SD) and 2222 need a hospital phone — or tap Switch."));
@@ -890,8 +902,10 @@
 
     var contactsCard = h("section", { class: "card contacts", "aria-label": "Who to call" }, blocks);
     // Mark which block applies right now (Sydney time); after hours and on weekends,
-    // the after-hours block moves to the top. Nothing is hidden.
-    var win = hoursWindow(c.inHours && c.inHours.label);
+    // the after-hours block moves to the top. Services without explicit HHMM-HHMM windows
+    // stay in guide order with a quiet neutral badge ("24h" or "Check hours"). Nothing is hidden.
+    var inLabel = c.inHours && c.inHours.label;
+    var win = hoursWindow(inLabel);
     var lastAfter = null;
     function markNow() {
       [inBlock, afterBlock].forEach(function (b) {
@@ -899,7 +913,15 @@
         b.classList.remove("is-now");
         var old = b.querySelector(".now"); if (old) old.remove();
       });
-      if (!win || !inBlock || !afterBlock) return;
+      if (!win) {
+        if (inBlock) {
+          inBlock.querySelector(".card-head h2").appendChild(
+            h("span", { class: "now neutral" }, is24Hours(inLabel) ? "24h" : "Check hours")
+          );
+        }
+        return;
+      }
+      if (!inBlock || !afterBlock) return;
       var after = isAfterHours(win, sydneyNow());
       var cur = after ? afterBlock : inBlock;
       var other = after ? inBlock : afterBlock;
@@ -958,38 +980,50 @@
 
       var checkSecs = byKind(s, "results").concat(byKind(s, "exam"));
       var total = checkSecs.reduce(function (n, x) { return n + x.items.length; }, 0);
+      var savedCheck = readChecks()[s.id];
+      var restored = savedCheck && savedCheck.n === total ? savedCheck.idx : [];
       var counter = h("span", { class: "count", "aria-live": "polite" }, "0 of " + total + " ticked");
       var boxes = [];
+      function persistChecks() {
+        var idx = [];
+        boxes.forEach(function (b, i) { if (b.checked) idx.push(i); });
+        saveCheck(s.id, idx, total);
+      }
       function updateCount() {
         counter.textContent = ticks === total && total ? "All " + total + " ready" : ticks + " of " + total + " ticked";
         counter.classList.toggle("done", ticks === total && total > 0);
-        reset.hidden = ticks === 0;
+        resetBar.hidden = ticks === 0;
       }
-      var reset = h("button", { type: "button", class: "reset", hidden: true, onclick: function (e) {
-        e.preventDefault(); e.stopPropagation();
+      var reset = h("button", { type: "button", class: "reset", onclick: function () {
         boxes.forEach(function (b) { b.checked = false; });
-        ticks = 0; updateCount();
+        ticks = 0; updateCount(); persistChecks();
         if (callCard) callCard._refresh();
-      } }, "Reset");
+      } }, "Reset ticks");
+      var resetBar = h("div", { class: "check-bar", hidden: true }, reset);
       var n = 0;
-      parts.push(h("details", { class: "card checklist", "aria-labelledby": "chk-h" },
+      var checklistBody = checkSecs.map(function (sec) {
+        return [h("p", { class: "subhead" }, sec.title),
+          h("div", { class: "check" }, sec.items.map(function (t) {
+            var iBox = n++;
+            var idc = "c" + iBox;
+            var checked = restored.indexOf(iBox) !== -1;
+            if (checked) ticks++;
+            var box = h("input", { type: "checkbox", id: idc, checked: checked || null, onchange: function (e) {
+              ticks += e.target.checked ? 1 : -1;
+              updateCount(); persistChecks();
+              if (callCard) callCard._refresh();
+            } });
+            box._item = t;
+            boxes.push(box);
+            return h("label", { for: idc }, box, h("span", null, richText(t)));
+          })),
+          notes(sec.notes)];
+      });
+      updateCount();
+      parts.push(h("details", { class: "card checklist", "aria-labelledby": "chk-h", open: ticks > 0 || null },
         h("summary", null, h("h2", { id: "chk-h" }, "Have ready before you call"),
-          h("span", { class: "count-wrap" }, reset, counter, icon("chevron", 18))),
-        h("div", null, checkSecs.map(function (sec) {
-          return [h("p", { class: "subhead" }, sec.title),
-            h("div", { class: "check" }, sec.items.map(function (t) {
-              var idc = "c" + (n++);
-              var box = h("input", { type: "checkbox", id: idc, onchange: function (e) {
-                ticks += e.target.checked ? 1 : -1;
-                updateCount();
-                if (callCard) callCard._refresh();
-              } });
-              box._item = t;
-              boxes.push(box);
-              return h("label", { for: idc }, box, h("span", null, richText(t)));
-            })),
-            notes(sec.notes)];
-        }))));
+          h("span", { class: "count-wrap" }, counter, icon("chevron", 18))),
+        h("div", null, resetBar, checklistBody)));
 
       var history_ = byKind(s, "history");
       var extras = s.sections.filter(function (x) { return x.kind === "other"; });
@@ -1174,7 +1208,14 @@
     // exact text, and only on "Send" posts it to this site's /api/tidy, which asks Google Gemini (free
     // tier) and returns the ISBAR boxes. Hidden unless the site has a key set (GET /api/tidy) and online.
     var aiBtn = h("button", { type: "button", class: "call-btn", hidden: true }, "Tidy with AI");
+    var aiWarn = h("p", { class: "ai-warn small", hidden: true });
     var aiPreview = h("p", { class: "ai-preview" });
+    var aiConfirmBox = h("input", { type: "checkbox", id: "ai-phi-ok", onchange: function () {
+      aiSend.disabled = !aiConfirmBox.checked;
+    } });
+    var aiConfirmRow = h("label", { class: "ai-check", for: "ai-phi-ok", hidden: true },
+      aiConfirmBox,
+      h("span", null, "I’ve checked the text above has no remaining patient names, MRNs or dates of birth."));
     var aiMsg = h("p", { class: "small", "aria-live": "polite" });
     var aiSend = h("button", { type: "button", class: "call-btn primary" }, "Send");
     var aiCancel = h("button", { type: "button", class: "call-btn" }, "Cancel");
@@ -1182,22 +1223,45 @@
       h("p", null, h("strong", null, "This exact text will be sent to Google Gemini: "),
         "Google's free service may use it to improve its products, and people at Google may read it. ",
         "Don't include names, MRNs, dates of birth or anything else that identifies the patient."),
+      aiWarn,
       aiPreview,
+      aiConfirmRow,
       h("div", { class: "call-actions" }, aiSend, aiCancel),
       aiMsg);
     var aiText = "";
-    function aiClose() { aiPanel.hidden = true; aiMsg.textContent = ""; aiSend.disabled = false; }
+    function renderAiPreview(text) {
+      aiPreview.textContent = "";
+      var parts = text.split("[removed]");
+      parts.forEach(function (chunk, i) {
+        if (i) add(aiPreview, h("mark", { class: "scrubbed" }, "[removed]"));
+        if (chunk) add(aiPreview, chunk);
+      });
+    }
+    function aiClose() {
+      aiPanel.hidden = true; aiWarn.hidden = true; aiConfirmRow.hidden = true;
+      aiConfirmBox.checked = false; aiMsg.textContent = ""; aiSend.disabled = false;
+    }
     aiCancel.onclick = aiClose;
     aiBtn.onclick = function () {
       var story = fields.story.value.trim();
       if (!story) { fields.story.focus(); return; }
       var sc = ISBAR.scrub(fixSpelling(ISBAR.clean(story)));
       aiText = sc.text;
-      aiPreview.textContent = aiText;
-      aiMsg.textContent = sc.removed.length ? "Removed before sending: " + sc.removed.join(", ") + "." : "";
+      renderAiPreview(aiText);
+      if (sc.removed.length) {
+        aiWarn.textContent = "Possible patient details were removed (" + sc.removed.length + "). Check the preview carefully before sending.";
+        aiWarn.hidden = false;
+        aiConfirmBox.checked = false;
+        aiConfirmRow.hidden = false;
+        aiSend.disabled = true;
+      } else {
+        aiWarn.hidden = true;
+        aiConfirmRow.hidden = true;
+        aiSend.disabled = false;
+      }
+      aiMsg.textContent = "";
       aiPanel.hidden = false;
-      aiSend.disabled = false;
-      aiSend.focus();
+      (sc.removed.length ? aiConfirmBox : aiSend).focus();
     };
     aiSend.onclick = function () {
       var hasText = BOXES.some(function (b) { return fields[b[0]].value.trim(); });
@@ -1593,6 +1657,7 @@
       h("summary", null, h("h2", { id: "call-h" }, "Prepare your call (ISBAR)"), icon("chevron", 18)),
       h("div", null,
         h("p", { class: "note mt4" }, "Start with your question, then type or dictate the story in any order and sort it into ISBAR."),
+        h("p", { class: "call-privacy small" }, h("strong", null, "De-identify only: "), "do not enter patient name, MRN, or date of birth."),
         questionBox(),
         area("story", "The story", null, 6, "e.g. 72 yo man, bed 12, new chest pain since 3am. Background IHD… On exam HR 112… Could you review?"),
         h("div", { class: "call-actions" }, micBtn, kbBtn, sortBtn, aiBtn),
@@ -1665,18 +1730,25 @@
               ? h("a", { href: "mailto:" + CFG.CONTACT }, CFG.CONTACT) : CFG.CONTACT, "."] : null) : null),
         h("section", { class: "card prose" },
           h("h2", null, "How it updates"),
-          h("p", { class: "mt8" }, "The guide’s author edits the original document. Each Monday morning this site copies the latest version, checks nothing is missing, and only then publishes it. Wording is reproduced from the guide, not rewritten."),
-          h("p", null, "Last copied from the guide on " + fmtDate(guide.synced_at) + "."),
-          h("p", null, "If you’ve added it to your home screen, it updates itself: new content and fixes appear the next time you open it. There’s no need to remove and re-add it."),
+          h("p", { class: "mt8" }, "The guide’s author edits the original document. This site checks every morning and updates daily whenever anything changes, after verifying nothing is missing. Wording is reproduced verbatim from the guide, not rewritten."),
+          h("p", null, "Last checked against the guide on " + fmtDate(guide.synced_at) + "."),
+          h("p", null, "If you’ve added it to your home screen, it updates itself: new content and fixes appear automatically without reinstalling."),
           h("p", null, "Numbers with a phone icon can be tapped to call: 04 hospital mobiles, and extensions starting with 8 (they dial (02) 873 + the extension). Pagers and speed dials can’t be dialled from a mobile."),
-          h("p", null, "Wherever the guide says “Switch”, tap it to call the hospital switchboard. Outside a specialty’s listed hours, all weekend and on NSW public holidays, its after-hours contacts move to the top and are marked “Now” (Sydney time). Local arrangements can differ, so check the hours shown."),
-          h("p", null, "Checklist ticks are not saved and no data about you or your patients is collected. There are no cookies or analytics. Specialties you pin are remembered on this phone only to list them on the home page. A story you type in “Prepare your call” is kept on this phone only and deleted automatically 12 hours after your last edit, or when you tap Clear all. The app sends nothing anywhere, except when you tap “Tidy with AI” and then Send: that sends the text shown to you (with names, MRNs, dates of birth, mobile numbers and emails removed) to Google Gemini’s free service, which may use it to improve Google’s products. Words the AI corrected (for example “funeral fracture” → “humeral fracture”) are remembered on this phone so “Sort into ISBAR” fixes them offline next time, and those word pairs only (never your story) are shared so the app can learn them for everyone. The same happens if you correct a misheard word yourself and tap Remember. If you move a sentence to another box and tap Remember, that sorting rule stays on this phone only. If you dictate (the Dictate button or your keyboard’s mic), your phone’s speech service may process the audio on Apple’s or Google’s servers.")),
+          h("p", null, "Wherever the guide says “Switch”, tap it to call the hospital switchboard. Outside a specialty’s listed hours, all weekend and on NSW public holidays, its after-hours contacts move to the top and are marked “Now” (Sydney time). Services with 24-hour or team-dependent hours stay in guide order with a “24h” or “Check hours” badge. Local arrangements can differ, so check the hours shown.")),
+        h("section", { class: "card prose", id: "privacy" },
+          h("h2", null, "Privacy & AI"),
+          h("ul", { class: "mt8" },
+            h("li", null, h("strong", null, "No tracking: "), "there are no logins, cookies, or analytics."),
+            h("li", null, h("strong", null, "Stays on this phone: "), "pinned specialties, checklist ticks (kept for this tab session only and cleared after 30 minutes or on Reset), your “Prepare your call” notes (auto-deleted 12 hours after your last edit or on Clear all), and personal ISBAR sorting rules."),
+            h("li", null, h("strong", null, "Optional “Tidy with AI”: "), "only runs when you tap it and confirm Send. Before sending, the app strips common identifiers (names, MRNs, Medicare numbers, dates of birth, phone numbers and emails) and shows the exact text. It posts that text to Google Gemini’s free service, which may use it to improve Google’s products—never include patient details."),
+            h("li", null, h("strong", null, "Shared word fixes: "), "medical word pairs corrected by AI or when you tap Remember (for example “funeral fracture” → “humeral fracture”—never your story) are stored on this phone and shared so “Sort into ISBAR” improves offline for everyone."),
+            h("li", null, h("strong", null, "Dictation: "), "using Dictate or your keyboard mic uses your phone’s speech service (Apple or Google), which may process audio on their servers."))),
         learntCard(),
         installSteps(),
         guide.resources && guide.resources.length ? h("section", { class: "card prose" },
           h("h2", null, "Resources"),
           h("p", { class: "small mt4" }, "As listed in the guide."),
-          h("ul", { class: "plain" }, guide.resources.map(function (t) { return h("li", null, t); }))) : null,
+          h("ul", { class: "plain" }, guide.resources.map(function (t) { return h("li", null, richText(t)); }))) : null,
         footer("", true)),
     ], true);
     document.title = "About · LVH Consult Guide";
@@ -1748,6 +1820,28 @@
    *   reloads straight away if it was only just opened; otherwise it reloads
    *   the next time the app is brought back to the front. */
   var reloadPending = false;
+  var updateDismissed = false;
+  var userInteracted = false;
+  ["pointerdown", "keydown", "input"].forEach(function (ev) {
+    document.addEventListener(ev, function () { userInteracted = true; }, { passive: true, capture: true, once: true });
+  });
+  function showUpdateBanner() {
+    if (document.getElementById("update-bar")) return;
+    var bar = h("div", { class: "update-bar", id: "update-bar", role: "status" },
+      h("span", null, "A new version of the guide app is ready."),
+      h("span", { class: "update-bar-actions" },
+        h("button", { type: "button", class: "call-btn primary", onclick: function () { location.reload(); } }, "Reload"),
+        h("button", { type: "button", class: "call-btn", onclick: function () { updateDismissed = true; bar.remove(); } }, "Later")));
+    var headerEl = app.querySelector("header.top");
+    if (headerEl && headerEl.nextSibling) app.insertBefore(bar, headerEl.nextSibling);
+    else app.insertBefore(bar, app.firstChild);
+  }
+  function canSafeReload() {
+    if (document.querySelector(".call-btn.mic.listening")) return false;
+    var active = document.activeElement;
+    if (active && active.classList && active.classList.contains("call-input")) return false;
+    return true;
+  }
   function refreshGuide() {
     if (!guide || Date.now() - lastGuideCheck < 15 * 60 * 1000) return;
     loadGuide().then(function (data) {
@@ -1765,7 +1859,7 @@
       if (hadController) reg.update().catch(function () {});   // look for a new version on every open
       document.addEventListener("visibilitychange", function () {
         if (document.visibilityState !== "visible") return;
-        if (reloadPending) { location.reload(); return; }
+        if (reloadPending && canSafeReload()) { location.reload(); return; }
         reg.update().catch(function () {});
         refreshGuide();
       });
@@ -1777,8 +1871,9 @@
     navigator.serviceWorker.addEventListener("controllerchange", function () {
       if (!hadController) { hadController = true; return; }   // first install: nothing to refresh
       if (reloadPending) return;
-      if (Date.now() - startedAt < 10000) location.reload();
-      else reloadPending = true;
+      if (Date.now() - startedAt < 3000 && !userInteracted) { location.reload(); return; }
+      reloadPending = true;
+      showUpdateBanner();
     });
   }
 

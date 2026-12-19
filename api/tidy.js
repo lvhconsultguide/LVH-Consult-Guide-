@@ -38,11 +38,15 @@ const SYSTEM = [
 function scrub(t) {
   return String(t || "")
     .replace(/\b(?:[Mm]r|[Mm]rs|[Mm]s|Miss|[Mm]x|MR|MRS|MS)\.?\s+[A-Z][a-z'-]+(?:\s+[A-Z][a-z'-]+)?/g, "[removed]")
+    .replace(/\b(?:patient(?:'s)?\s+name|named)\s*(?:is|:)?\s*[A-Z][a-z'-]+(?:\s+[A-Z][a-z'-]+)?/g, "[removed]")
     .replace(/\b(?:mrn|urn|mrn number|medical record number|record number)\s*(?:is|:|number)?\s*[a-z]?\d{4,10}\b/gi, "[removed]")
+    .replace(/\b\d{4}[\s-]\d{5}[\s-]\d\b/g, "[removed]")
     .replace(/\b\d{6,10}\b/g, "[removed]")
     .replace(/\b(?:dob|date of birth|born on|born)\s*(?:is|:)?\s*\d{1,2}[\/.\- ]\d{1,2}[\/.\- ]\d{2,4}\b/gi, "[removed]")
-    .replace(/\b\d{1,2}[\/.]\d{1,2}[\/.](?:19|20)\d{2}\b/g, "[removed]")
+    .replace(/\b(?:dob|date of birth|born on|born)\s*(?:is|:)?\s*\d{1,2}\s+(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t|tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s+(?:19|20)?\d{2}\b/gi, "[removed]")
+    .replace(/\b(?:\d{1,2}[\/.-]\d{1,2}[\/.-](?:19|20)\d{2}|(?:19|20)\d{2}-\d{2}-\d{2})\b/g, "[removed]")
     .replace(/(?:\+?61\s?|0)4\d{2}[\s-]?\d{3}[\s-]?\d{3}\b/g, "[removed]")
+    .replace(/(?:\(0[2378]\)|0[2378])\s?\d{4}[\s-]?\d{4}\b/g, "[removed]")
     .replace(/\b[\w.+-]+@[\w-]+\.[\w.-]+\b/g, "[removed]");
 }
 

@@ -1,12 +1,13 @@
-name: Weekly sync
+name: Daily sync
 
-# Copies the guide from Google Drive, converts it, checks it, and publishes
-# it only if every check passes: the sync commits data/guide.json to main
-# and Vercel publishes every commit on main. If anything fails, the live site is left
-# as it is and a "Sync failed" issue is opened (GitHub also emails the owner).
+# Copies the guide from Google Drive each morning, converts it, checks it, and publishes
+# only if every check passes: the sync commits data/guide.json to main and Vercel publishes
+# every commit on main. When nothing changed, it only commits a heartbeat once synced_at
+# is >= 6 days old (keeping the site well inside STALE_DAYS without noisy daily commits).
+# If anything fails, the live site is left as it is and a "Sync failed" issue is opened.
 on:
   schedule:
-    - cron: "0 19 * * 0"   # Monday 06:00 Sydney in summer (AEDT), 05:00 in winter (AEST)
+    - cron: "0 19 * * *"   # Daily 06:00 Sydney in summer (AEDT), 05:00 in winter (AEST)
   workflow_dispatch:
     inputs:
       allow_big_drop:
@@ -86,15 +87,38 @@ jobs:
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
 
-      # Commits every week, even when the guide didn't change: the new synced_at is how
-      # the app knows the weekly copy is still working (it warns after 10 days without one).
+      # Commit immediately whenever the guide changed. On no-change days, only commit a
+      # heartbeat once synced_at is >= 6 days old (or on manual run) so synced_at stays fresh
+      # without creating noisy daily commits or unnecessary Vercel rebuilds.
       - name: Commit the new guide
         run: |
+          should_commit="${{ steps.summary.outputs.changed }}"
+          if [ "$should_commit" != "true" ]; then
+            if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+              should_commit="true"
+            else
+              should_commit="$(python3 -c '
+import json
+from datetime import datetime, timezone
+try:
+    s = json.load(open("data/guide.json")).get("synced_at", "")
+    dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
+    age = (datetime.now(timezone.utc) - dt).total_seconds() / 86400
+    print("true" if age >= 6 else "false")
+except Exception:
+    print("true")
+')"
+            fi
+          fi
+          if [ "$should_commit" != "true" ]; then
+            echo "No changes in the guide and synced_at is still recent; skipping commit."
+            exit 0
+          fi
           if [ "${{ steps.summary.outputs.changed }}" = "true" ]; then
             python converter/summarise.py data/guide.json "$RUNNER_TEMP/guide.json" --changelog CHANGELOG.md > /dev/null
             { echo "Sync guide ($(cut -c1-10 "$RUNNER_TEMP/modified.txt"))"; echo; cat "$RUNNER_TEMP/summary.txt"; } > "$RUNNER_TEMP/msg.txt"
           else
-            echo "Weekly check: no changes in the guide" > "$RUNNER_TEMP/msg.txt"
+            echo "Daily check: no changes in the guide" > "$RUNNER_TEMP/msg.txt"
           fi
           python converter/summarise.py data/guide.json "$RUNNER_TEMP/guide.json" --write data/guide.json > /dev/null
           git config user.name "consult-guide-sync[bot]"
@@ -102,6 +126,35 @@ jobs:
           git add data/guide.json CHANGELOG.md
           git commit -F "$RUNNER_TEMP/msg.txt"
           git push
+
+      - name: Report or clear guide warnings
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh label create guide-warnings --color D97706 --description "Non-blocking wording/punctuation warnings in the Word guide" 2>/dev/null || true
+          existing="$(gh issue list --label guide-warnings --state open --json number --jq '.[0].number')"
+          if grep -q "^GUARD WARNING:" "$RUNNER_TEMP/guards.txt" 2>/dev/null; then
+            {
+              echo "These non-blocking warnings were found in the source Word guide (the site still published normally):"
+              echo
+              grep "^GUARD WARNING:" "$RUNNER_TEMP/guards.txt" | sed 's/^GUARD WARNING: /- /' | LC_ALL=C sort
+              echo
+              echo "Source guide: https://drive.google.com/file/d/${GDRIVE_FILE_ID}/view"
+              echo "This issue updates only when the warning list changes, and closes automatically once fixed."
+            } > "$RUNNER_TEMP/warnings.md"
+            if [ -n "$existing" ]; then
+              current="$(gh issue view "$existing" --json body --jq '.body')"
+              if [ "$current" != "$(cat "$RUNNER_TEMP/warnings.md")" ]; then
+                gh issue edit "$existing" --body-file "$RUNNER_TEMP/warnings.md"
+                gh issue comment "$existing" --body "Updated guide warnings after $(date -u +%F) sync."
+              fi
+            else
+              gh issue create --title "Guide wording warnings to pass on to the author" --label guide-warnings --body-file "$RUNNER_TEMP/warnings.md"
+            fi
+          elif [ -n "$existing" ]; then
+            gh issue close "$existing" --comment "No remaining guide warnings on $(date -u +%F)."
+          fi
 
       - name: Close any open "Sync failed" issue
         if: success()

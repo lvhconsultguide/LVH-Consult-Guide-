@@ -75,6 +75,18 @@ test("scrub leaves ordinary words after 'miss', 'ms' etc alone", () => {
   }
 });
 
+test("scrub catches written DOBs, Medicare numbers, named patients, ISO dates and landlines", () => {
+  const extra = "Patient named John Citizen, DOB 12 March 1948, born 1948-03-12, Medicare 2345 67890 1, home (02) 9876 5432, BP 120/80 HR 92";
+  const r = ISBAR.scrub(extra);
+  const srv = api.scrub(extra);
+  for (const bad of ["John", "Citizen", "12 March 1948", "1948-03-12", "2345 67890 1", "9876 5432"]) {
+    assert.ok(!r.text.includes(bad), bad + " still in phone scrub: " + r.text);
+    assert.ok(!srv.includes(bad), bad + " still in server scrub: " + srv);
+  }
+  assert.match(r.text, /BP 120\/80 HR 92/);
+  assert.ok(r.removed.length >= 5);
+});
+
 test("api: a busy model (503) is retried on the fallback model", async () => {
   const realFetch = global.fetch;
   const urls = [];

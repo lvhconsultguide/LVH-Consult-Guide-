@@ -21,6 +21,8 @@ jobs:
           node-version: "22"
       - name: Phone-link rule matches in the browser
         run: node --test tests/tel.test.js
+      - name: Shared contact & switch formatting
+        run: node --test tests/format.test.js
       - name: Call builder sorts stories into ISBAR
         run: node --test tests/isbar.test.js
       - name: Tidy with AI (identifiers removed, no network)
