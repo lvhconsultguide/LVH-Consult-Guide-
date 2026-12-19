@@ -227,10 +227,39 @@
     return h("footer", { class: "foot" },
       h("p", null, DISCLAIMER),
       h("p", null, "Guide last updated " + fmtDate(guide && guide.source_modified) + "."),
+      offlineNote(),
       h("div", { class: "links" }, correctionLink(subject), shot ? shot.btn : null,
         onAbout ? null : h("a", hashLink("/#/about"), "About this guide")),
       shot ? shot.panel : null);
   }
+  // Footer line: whether this phone has the app saved for use without signal (lifts, basements, theatres).
+  function offlineNote() {
+    var p = h("p", { class: "offline-note", "aria-live": "polite" });
+    updateOfflineNote(p);
+    return p;
+  }
+  function updateOfflineNote(p) {
+    if (navigator.onLine === false) {
+      p.className = "offline-note off";
+      p.textContent = "No signal: you’re using the copy saved on this phone (guide updated " + fmtDate(guide && guide.source_modified) + ").";
+      return;
+    }
+    p.className = "offline-note";
+    p.textContent = "";
+    if (!("caches" in window) || !navigator.serviceWorker || !navigator.serviceWorker.controller) return;
+    Promise.all(["/", "/app.js", "/isbar.js", "/data/guide.json"].map(function (u) { return caches.match(u); }))
+      .then(function (hits) {
+        if (!p.isConnected && p.parentNode) return;
+        var ok = hits.every(Boolean);
+        p.className = "offline-note" + (ok ? " ok" : "");
+        p.textContent = ok ? "✓ Saved on this phone: works without signal." : "Saving for use without signal…";
+      }).catch(function () {});
+  }
+  ["online", "offline"].forEach(function (ev) {
+    window.addEventListener(ev, function () {
+      Array.prototype.forEach.call(document.querySelectorAll(".offline-note"), updateOfflineNote);
+    });
+  });
   function sourceLink(text) {
     return CFG.SOURCE_URL ? h("a", { href: CFG.SOURCE_URL, target: "_blank", rel: "noopener" }, text) : null;
   }
@@ -287,34 +316,34 @@
   /* ---------- search ---------- */
   // Search-only clinical synonyms and ward abbreviations (never shown as guide text).
   var SEARCH_ALIASES = [
-    ["cardiology", ["cardio", "cards", "acs", "stemi", "nstemi", "af", "afib", "heart failure", "echo", "tte", "toe"]],
-    ["respiratory", ["resp", "lungs", "copd", "asthma", "pe", "pleural", "niv", "bipap"]],
-    ["gastroenterology", ["gastro", "gi", "liver", "hepatology", "ugi", "pr bleed", "melaena", "melena", "haematemesis", "endoscopy"]],
-    ["renal", ["nephrology", "kidneys", "aki", "ckd", "dialysis", "hd", "pd", "transplant"]],
-    ["endocrinology", ["endo", "diabetes", "dka", "hhs", "bsl", "insulin", "thyroid", "adrenal"]],
-    ["neurology", ["neuro", "stroke", "tia", "seizure", "epilepsy"]],
-    ["haematology", ["haem", "hematology", "blood", "anticoagulation", "mtp", "massive transfusion"]],
-    ["infectious-diseases", ["id", "ams", "abx", "antibiotics", "antimicrobials", "sepsis", "bacteraemia"]],
-    ["geriatric", ["geris", "geriatrics", "aged care", "falls", "delirium", "dementia", "starrs"]],
-    ["medical-oncology", ["med onc", "oncology", "cancer", "chemo", "febrile neutropenia"]],
+    ["cardiology", ["cardio", "cards", "acs", "stemi", "nstemi", "af", "afib", "heart failure", "echo", "tte", "toe", "chest pain", "troponin", "trop", "arrhythmia", "palpitations", "syncope", "bradycardia", "svt", "pericarditis"]],
+    ["respiratory", ["resp", "lungs", "copd", "asthma", "pe", "pleural", "niv", "bipap", "sob", "short of breath", "shortness of breath", "breathless", "pneumonia", "pulmonary embolism", "effusion", "pneumothorax", "hypoxia"]],
+    ["gastroenterology", ["gastro", "gi", "liver", "hepatology", "ugi", "pr bleed", "melaena", "melena", "haematemesis", "endoscopy", "gi bleed", "upper gi bleed", "lower gi bleed", "pr bleeding", "jaundice", "cirrhosis", "pancreatitis", "ascites"]],
+    ["renal", ["nephrology", "kidneys", "aki", "ckd", "dialysis", "hd", "pd", "transplant", "hyperkalaemia", "hyperkalemia", "high potassium", "hyperk", "hyponatraemia", "low sodium", "creatinine"]],
+    ["endocrinology", ["endo", "diabetes", "dka", "hhs", "bsl", "insulin", "thyroid", "adrenal", "hypoglycaemia", "hypo", "hyperglycaemia", "high sugar", "sugars"]],
+    ["neurology", ["neuro", "stroke", "tia", "seizure", "epilepsy", "fit", "fits", "weakness", "headache", "cva", "code stroke", "facial droop"]],
+    ["haematology", ["haem", "hematology", "blood", "anticoagulation", "mtp", "massive transfusion", "anaemia", "anemia", "low hb", "low platelets", "thrombocytopenia", "dvt", "clot", "bleeding on anticoagulants"]],
+    ["infectious-diseases", ["id", "ams", "abx", "antibiotics", "antimicrobials", "sepsis", "bacteraemia", "fever", "cellulitis", "osteomyelitis", "infection"]],
+    ["geriatric", ["geris", "geriatrics", "aged care", "falls", "delirium", "dementia", "starrs", "confusion", "confused", "fall", "elderly"]],
+    ["medical-oncology", ["med onc", "oncology", "cancer", "chemo", "febrile neutropenia", "neutropenia", "neutropenic"]],
     ["palliative", ["pall care", "palliative", "end of life", "comfort"]],
     ["immunology", ["allergy", "anaphylaxis"]],
     ["rheumatology", ["rheum", "gout", "septic arthritis", "vasculitis"]],
     ["acute-medicine", ["gen med", "general medicine", "amr", "acute med"]],
     ["general-surgery", ["gen surg", "general surgery", "asu", "colorectal", "upper gi", "breast", "head and neck"]],
-    ["orthopaedics", ["ortho", "orthopedics", "fracture", "fractures", "nof", "bone", "joint", "spine"]],
-    ["urology", ["uro", "retention", "haematuria", "catheter", "renal colic", "kidney stone"]],
-    ["ent", ["ent", "ear", "ears", "nose", "throat", "otolaryngology", "epistaxis", "tonsil"]],
-    ["vascular", ["vasc", "ischaemic limb", "aneurysm"]],
+    ["orthopaedics", ["ortho", "orthopedics", "fracture", "fractures", "nof", "bone", "joint", "spine", "#nof", "neck of femur", "hip fracture", "broken bone", "dislocation", "back pain"]],
+    ["urology", ["uro", "retention", "haematuria", "catheter", "renal colic", "kidney stone", "urinary retention", "testicular pain", "testicular torsion", "torsion", "blocked catheter", "difficult catheter"]],
+    ["ent", ["ent", "ear", "ears", "nose", "throat", "otolaryngology", "epistaxis", "tonsil", "nosebleed", "nose bleed", "quinsy", "airway", "stridor"]],
+    ["vascular", ["vasc", "ischaemic limb", "aneurysm", "cold leg", "aaa", "leg ischaemia"]],
     ["plastic", ["plastics", "maxfac", "maxfax", "omfs", "faciomaxillary", "facial", "burns", "hand"]],
-    ["neurosurgery", ["neurosurg", "ich", "sdh", "sah", "cauda equina", "cord"]],
+    ["neurosurgery", ["neurosurg", "ich", "sdh", "sah", "cauda equina", "cord", "ces", "head injury", "bleed on ct", "subdural", "brain bleed"]],
     ["trauma-surgery", ["trauma", "multitrauma", "rib fractures"]],
     ["cardiothoracic", ["cardiothoracics", "ctvs", "cts", "cabg", "aortic dissection"]],
-    ["obstetrics", ["o&g", "obgyn", "o and g", "obs", "gynae", "gynecology", "pregnancy", "maternity", "birthing"]],
+    ["obstetrics", ["o&g", "obgyn", "o and g", "obs", "gynae", "gynecology", "pregnancy", "maternity", "birthing", "pv bleed", "pv bleeding", "vaginal bleeding", "ectopic", "bleeding in pregnancy", "pregnant", "miscarriage"]],
     ["intensive-care", ["icu", "itu", "critical care", "hdu", "intubation", "vasopressors"]],
     ["anaesthetics", ["anaesthetics", "anesthetics", "aps", "acute pain", "chronic pain", "epidural", "pca"]],
-    ["psychiatry", ["psych", "cl psych", "consult liaison", "mental health", "suicidal", "scheduling"]],
-    ["ophthalmology", ["ophthal", "eyes", "eye", "vision", "visual loss", "red eye"]],
+    ["psychiatry", ["psych", "cl psych", "consult liaison", "mental health", "suicidal", "scheduling", "self harm", "overdose", "suicide", "agitation", "mental health act"]],
+    ["ophthalmology", ["ophthal", "eyes", "eye", "vision", "visual loss", "red eye", "blurred vision", "eye injury"]],
     ["dermatology", ["derm", "skin", "rash", "sjs", "tens"]],
     ["interventional-radiology", ["ir", "inr", "radiology", "picc", "drain", "embolisation", "neurointervention"]],
     ["radiation-oncology", ["rad onc", "radiotherapy", "mscc", "cord compression"]],
@@ -340,6 +369,7 @@
   }
   var index = [];
   function buildIndex() {
+    searchVocab = null;
     // The guide's own words (lower case, so not people's names) are never "corrected" by the call builder's spelling fixer.
     if (window.ISBAR && ISBAR.addCommon) ISBAR.addCommon(JSON.stringify(guide).match(/\b[a-z]{4,}\b/g), 2);
     // Learnt fixes are checked against medical and guide words, so load them again now the guide's words are known.
@@ -388,10 +418,51 @@
           hit = best;
         }
       }
-      if (hit !== null) out.push({ s: e.s, score: 2, snippet: hit });
+      if (hit !== null) {
+        // More mentions of the problem rank higher among the specialties that mention it.
+        var n = e.texts.filter(function (t) { return matchesTerm(t.toLowerCase(), q); }).length;
+        out.push({ s: e.s, score: 2, n: n, snippet: hit });
+      }
     });
-    out.sort(function (a, b) { return a.score - b.score; });
+    out.sort(function (a, b) { return a.score - b.score || (b.n || 0) - (a.n || 0); });
     return out;
+  }
+  // No match: maybe a typo. Replace each unknown word with the closest known word (specialty names,
+  // search words and the guide's own words), e.g. "cardilogy" -> "cardiology", "epistaxsis" -> "epistaxis".
+  var searchVocab = null;
+  function editDistance(a, b, max) {
+    if (Math.abs(a.length - b.length) > max) return max + 1;
+    var prev = [], cur, i, j;
+    for (j = 0; j <= b.length; j++) prev[j] = j;
+    for (i = 1; i <= a.length; i++) {
+      cur = [i];
+      for (j = 1; j <= b.length; j++) {
+        cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      }
+      prev = cur;
+    }
+    return prev[b.length];
+  }
+  function suggestQuery(q) {
+    if (!searchVocab) {
+      searchVocab = Object.create(null);
+      index.forEach(function (e) {
+        (e.name + " " + e.aliases.join(" ") + " " + e.texts.join(" ")).toLowerCase().split(/[^a-z]+/)
+          .forEach(function (w) { if (w.length >= 4) searchVocab[w] = (searchVocab[w] || 0) + 1; });
+      });
+    }
+    var changed = false;
+    var out = q.trim().toLowerCase().split(/\s+/).map(function (w) {
+      if (w.length < 4 || searchVocab[w]) return w;
+      var max = w.length >= 8 ? 2 : 1, best = null, bestD = max + 1, bestN = 0;
+      for (var v in searchVocab) {
+        var d = editDistance(w, v, max);
+        if (d < bestD || (d === bestD && searchVocab[v] > bestN)) { best = v; bestD = d; bestN = searchVocab[v]; }
+      }
+      if (best && bestD <= max) { changed = true; return best; }
+      return w;
+    }).join(" ");
+    return changed ? out : "";
   }
   function queryWords(q) {
     return q.trim().toLowerCase().split(/\s+/).filter(Boolean)
@@ -568,6 +639,18 @@
     ISBAR.addLearned(good);
     return good;
   }
+  // How the user re-sorted sentences on this phone: [lead words, box]. Never sent anywhere.
+  var SORT_KEY = "lvh-sortrules", SORT_MAX = 100;
+  if (window.ISBAR && ISBAR.addSortRules) ISBAR.addSortRules(readList(SORT_KEY));
+  function rememberSortRule(lead, box) {
+    var list = readList(SORT_KEY).filter(function (r) { return r[0] !== lead; }).concat([[lead, box]]);
+    writeList(SORT_KEY, list.slice(-SORT_MAX));
+    ISBAR.addSortRules([[lead, box]]);
+  }
+  function shareFixes(pairs) {
+    if (pairs.length && window.fetch) fetch("/api/learn", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pairs: pairs }) }).catch(function () {});
+  }
   function isPinned(id) { return readList(PIN_KEY).indexOf(id) !== -1; }
   function togglePin(id) {
     var list = readList(PIN_KEY).filter(function (x) { return x !== id; });
@@ -685,16 +768,22 @@
       clear.hidden = !state.query;
       if (main) main.classList.toggle("searching", searching);
       if (state.query.trim()) {
-        var res = search(state.query);
+        var res = search(state.query), alt = "";
+        if (!res.length) {
+          alt = suggestQuery(state.query);
+          if (alt) res = search(alt);
+        }
         if (!res.length) {
           add(body, h("p", { class: "empty", role: "status" }, "No matches for “" + state.query.trim() + "”. Try a specialty name or a word like ‘PICC’."));
           return;
         }
+        var shownQ = alt || state.query;
+        if (alt) add(body, h("p", { class: "search-alt" }, "No matches for “" + state.query.trim() + "”. Showing results for “" + alt + "”."));
         add(body, h("p", { class: "section-title", role: "status" }, res.length + (res.length === 1 ? " match" : " matches")));
         add(body, h("ul", { class: "results" }, res.map(function (r) {
           return h("li", null, h("a", specialtyLink(r.s.id),
-            h("strong", null, highlight(r.s.name, state.query)),
-            snippetNode(r.snippet, state.query) || h("span", null, GROUP_LABEL[r.s.group])));
+            h("strong", null, highlight(r.s.name, shownQ)),
+            snippetNode(r.snippet, shownQ) || h("span", null, GROUP_LABEL[r.s.group])));
         })));
         return;
       }
@@ -958,7 +1047,7 @@
       var idc = "call-" + key;
       var ta = h("textarea", { id: idc, rows: String(rows), class: "call-input", placeholder: placeholder || null,
         "aria-describedby": hint ? idc + "-hint" : null, autocapitalize: "sentences", spellcheck: "true",
-        oninput: changed });
+        oninput: changed, onchange: /^[isbar]$/.test(key) ? function () { boxEdited(key); } : null });
       ta.value = saved[key] || "";
       fields[key] = ta;
       areas.push(ta);
@@ -1077,6 +1166,7 @@
       var sorted = ISBAR.sort(fixSpelling(ISBAR.clean(story)), { polish: true });
       BOXES.forEach(function (b) { fields[b[0]].value = sorted[b[0]]; });
       changed();
+      snapshot();
       fields.i.focus();
     } }, "Sort into ISBAR");
 
@@ -1129,8 +1219,8 @@
           var fixedList = (x.j.fixed || []).map(function (f) { return f[0] + " → " + f[1]; });
           var learnt = rememberFixes(x.j.fixed);
           // Share the word pairs (only) so every phone can learn them; the site ignores this unless set up.
-          if (learnt.length) fetch("/api/learn", { method: "POST", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ pairs: learnt }) }).catch(function () {});
+          shareFixes(learnt);
+          snapshot();
           live.textContent = "Tidied by AI. Check every box before you call: AI can make mistakes."
             + (fixedList.length ? " Words it changed: " + fixedList.join(", ") + "." : "")
             + (learnt.length ? " Learnt " + learnt.length + " of these for next time, so Sort into ISBAR fixes them offline too." : "")
@@ -1386,6 +1476,69 @@
       document.addEventListener("visibilitychange", callHidden);
     }
 
+    // Learning from the user's own fixes (on this phone). After sorting, if they change a misheard word
+    // in a box, or move a sentence to another box, offer to remember it for next time. Word fixes pass
+    // the same checks as the AI's (ISBAR.learnable) and are shared as word pairs only; sorting stays here.
+    var learnBox = h("div", { class: "learn-offers", "aria-live": "polite" });
+    var sortSnap = {}, editSnap = {}, offered = {};
+    function snapshot() {
+      BOXES.forEach(function (b) { sortSnap[b[0]] = editSnap[b[0]] = fields[b[0]].value; });
+    }
+    function bareWord(w) { return w.replace(/^[^A-Za-z0-9']+|[^A-Za-z0-9']+$/g, ""); }
+    function sentKey(t) { return t.toLowerCase().replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim(); }
+    function offer(id, text, onYes, doneText) {
+      if (offered[id]) return;
+      offered[id] = true;
+      var row = h("div", { class: "learn-offer small" });
+      add(row, [h("p", null, text), h("div", { class: "call-actions" },
+        h("button", { type: "button", class: "call-btn primary", onclick: function () {
+          onYes();
+          row.textContent = "";
+          add(row, h("p", null, doneText));
+          setTimeout(function () { row.remove(); }, 6000);
+        } }, "Remember"),
+        h("button", { type: "button", class: "call-btn", onclick: function () { row.remove(); } }, "No"))]);
+      add(learnBox, row);
+      while (learnBox.children.length > 3) learnBox.firstChild.remove();
+    }
+    function boxEdited(key) {
+      var before = editSnap[key] || "", after = fields[key].value;
+      editSnap[key] = after;
+      // 1. One misheard word or phrase replaced by another.
+      var A = before.split(/\s+/).filter(Boolean), B = after.split(/\s+/).filter(Boolean), i = 0, j = 0;
+      var same = function (x, y) { return bareWord(x).toLowerCase() === bareWord(y).toLowerCase(); };
+      while (i < A.length && i < B.length && same(A[i], B[i])) i++;
+      while (j < A.length - i && j < B.length - i && same(A[A.length - 1 - j], B[B.length - 1 - j])) j++;
+      var heard = A.slice(i, A.length - j).map(bareWord).join(" ").toLowerCase();
+      var fix = B.slice(i, B.length - j).map(bareWord).join(" ");
+      var good = heard && fix && ISBAR.learnable ? ISBAR.learnable([[heard, fix]]) : [];
+      if (good.length) {
+        var pair = good[0];
+        offer("w:" + pair[0] + ">" + pair[1], "You changed “" + pair[0] + "” to “" + pair[1] + "”. Fix it automatically next time?",
+          function () { rememberFixes([pair]); shareFixes([pair]); },
+          "Remembered. Sort into ISBAR will fix it on this phone, and for everyone once others make the same fix.");
+      }
+      // 2. A sentence moved from one box to another.
+      BOXES.forEach(function (to) {
+        var was = (sortSnap[to[0]] ? ISBAR.sentences(sortSnap[to[0]]) : []).map(sentKey);
+        ISBAR.sentences(fields[to[0]].value).forEach(function (sent) {
+          var k = sentKey(sent);
+          if (!k || was.indexOf(k) !== -1) return;
+          BOXES.forEach(function (from) {
+            if (from[0] === to[0] || !sortSnap[from[0]]) return;
+            var had = ISBAR.sentences(sortSnap[from[0]]).map(sentKey).indexOf(k) !== -1;
+            var still = ISBAR.sentences(fields[from[0]].value).map(sentKey).indexOf(k) !== -1;
+            var lead = ISBAR.leadOf(sent);
+            if (!had || still || !lead) return;
+            offer("s:" + lead + ">" + to[0], "You moved “" + (sent.length > 60 ? sent.slice(0, 57) + "…" : sent) + "” to " + to[1]
+              + ". Put sentences starting “" + lead + "” in " + to[1] + " next time?",
+              function () { rememberSortRule(lead, to[0]); },
+              "Remembered on this phone: sentences starting “" + lead + "” go to " + to[1] + ".");
+          });
+        });
+      });
+    }
+
     var copyBtn = h("button", { type: "button", class: "call-btn", onclick: function () {
       var text = scriptText();
       if (!text || !navigator.clipboard) return;
@@ -1447,6 +1600,7 @@
         live,
         spellNote,
         BOXES.map(function (b) { return area(b[0], b[0].toUpperCase() + " · " + b[1], b[2], 2); }),
+        learnBox,
         urgencyRow,
         gaps,
         h("p", { class: "subhead" }, "Your script"),
@@ -1458,6 +1612,7 @@
     callResize = fitAll;
     window.addEventListener("resize", callResize);
     card._refresh = refresh;
+    snapshot();
     refresh();
     requestAnimationFrame(fitAll);
     return card;
@@ -1515,7 +1670,7 @@
           h("p", null, "If you’ve added it to your home screen, it updates itself: new content and fixes appear the next time you open it. There’s no need to remove and re-add it."),
           h("p", null, "Numbers with a phone icon can be tapped to call: 04 hospital mobiles, and extensions starting with 8 (they dial (02) 873 + the extension). Pagers and speed dials can’t be dialled from a mobile."),
           h("p", null, "Wherever the guide says “Switch”, tap it to call the hospital switchboard. Outside a specialty’s listed hours, all weekend and on NSW public holidays, its after-hours contacts move to the top and are marked “Now” (Sydney time). Local arrangements can differ, so check the hours shown."),
-          h("p", null, "Checklist ticks are not saved and no data about you or your patients is collected. There are no cookies or analytics. Specialties you pin are remembered on this phone only to list them on the home page. A story you type in “Prepare your call” is kept on this phone only and deleted automatically 12 hours after your last edit, or when you tap Clear all. The app sends nothing anywhere, except when you tap “Tidy with AI” and then Send: that sends the text shown to you (with names, MRNs, dates of birth, mobile numbers and emails removed) to Google Gemini’s free service, which may use it to improve Google’s products. Words the AI corrected (for example “funeral fracture” → “humeral fracture”) are remembered on this phone so “Sort into ISBAR” fixes them offline next time, and those word pairs only (never your story) are shared so the app can learn them for everyone. If you dictate (the Dictate button or your keyboard’s mic), your phone’s speech service may process the audio on Apple’s or Google’s servers.")),
+          h("p", null, "Checklist ticks are not saved and no data about you or your patients is collected. There are no cookies or analytics. Specialties you pin are remembered on this phone only to list them on the home page. A story you type in “Prepare your call” is kept on this phone only and deleted automatically 12 hours after your last edit, or when you tap Clear all. The app sends nothing anywhere, except when you tap “Tidy with AI” and then Send: that sends the text shown to you (with names, MRNs, dates of birth, mobile numbers and emails removed) to Google Gemini’s free service, which may use it to improve Google’s products. Words the AI corrected (for example “funeral fracture” → “humeral fracture”) are remembered on this phone so “Sort into ISBAR” fixes them offline next time, and those word pairs only (never your story) are shared so the app can learn them for everyone. The same happens if you correct a misheard word yourself and tap Remember. If you move a sentence to another box and tap Remember, that sorting rule stays on this phone only. If you dictate (the Dictate button or your keyboard’s mic), your phone’s speech service may process the audio on Apple’s or Google’s servers.")),
         learntCard(),
         installSteps(),
         guide.resources && guide.resources.length ? h("section", { class: "card prose" },
@@ -1529,11 +1684,12 @@
 
   // About: how many word fixes this phone has learnt, with a button to forget them.
   function learntCard() {
-    var n = readList(LEARN_KEY).length;
-    if (!n) return null;
-    var note = h("p", { class: "small" }, "This phone has learnt " + n + " word fix" + (n === 1 ? "" : "es") + " from “Tidy with AI”.");
+    var n = readList(LEARN_KEY).length, m = readList(SORT_KEY).length;
+    if (!n && !m) return null;
+    var note = h("p", { class: "small" }, "This phone has learnt " + n + " word fix" + (n === 1 ? "" : "es")
+      + " (from “Tidy with AI” and your own corrections) and " + m + " sorting rule" + (m === 1 ? "" : "s") + " (sentences you moved to another box).");
     var btn = h("button", { type: "button", class: "linkish", onclick: function () {
-      try { localStorage.removeItem(LEARN_KEY); } catch (e) {}
+      try { localStorage.removeItem(LEARN_KEY); localStorage.removeItem(SORT_KEY); } catch (e) {}
       note.textContent = "Forgotten. Close and reopen the app to stop using them.";
       btn.remove();
     } }, "Forget learnt words");

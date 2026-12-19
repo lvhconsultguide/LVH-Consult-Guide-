@@ -514,3 +514,9 @@ details.card.call summary h2 { font-size: 15px; }
 .ai-panel { margin: 8px 0; padding: 12px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--card); }
 .ai-panel[hidden] { display: none; }
 .ai-preview { margin: 8px 0; padding: 8px 10px; border-radius: 8px; background: var(--shade); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; }
+.learn-offers:empty { display: none; }
+.learn-offer { margin: 8px 0; padding: 10px 12px; border: 1px solid var(--line-strong); border-left: 4px solid var(--link); border-radius: 10px; background: var(--card); overflow-wrap: anywhere; }
+.learn-offer p { margin: 0 0 6px; }
+.offline-note.ok { color: var(--green); }
+.offline-note.off { color: var(--red-ink); background: var(--red-ground); border-radius: 8px; padding: 6px 8px; }
+.search-alt { margin: 0 16px 8px; font-size: 14px; color: var(--muted); }

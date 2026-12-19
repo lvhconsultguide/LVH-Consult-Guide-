@@ -498,10 +498,48 @@
     return box.split(/(?<=[.!?])\s+(?=[A-Z0-9])/).map(function (x) { return polishSentence(x, k, P); }).join(" ");
   }
 
+  // ---- Sorting the user taught on this phone ---------------------------------------------------
+  // When someone moves a sentence to another box, the app can remember how that sentence starts
+  // ("ct head shows" -> a). Kept on that phone only. A lead is the first words up to and including
+  // the first meaningful word (at least 2 words), after the small words polish() may have added.
+  var SORT_RULES = Object.create(null);
+  var LEAD_STOP = ("he she they there it i we is are was were has have had been be the a an and so then also "
+    + "on in at of to for with patient pt this that his her their my our").split(" ");
+  var LEAD_STOP_SET = Object.create(null);
+  LEAD_STOP.forEach(function (w) { LEAD_STOP_SET[w] = 1; });
+  function leadNorm(t) {
+    return String(t || "").toLowerCase().replace(/[^a-z0-9' ]+/g, " ").replace(/\s+/g, " ").trim()
+      .replace(/^(?:and |so |then |also )+/, "")
+      .replace(/^(?:he|she|they|there|it|patient|pt|the patient) /, "")
+      .replace(/^(?:has |have |had |is |are |was |were )(?:been |also )?/, "")
+      .replace(/^(?:a|an|the) /, "");
+  }
+  function leadOf(sentence) {
+    var w = leadNorm(sentence).split(" ").filter(Boolean), out = [];
+    for (var i = 0; i < w.length && out.length < 4; i++) {
+      out.push(w[i]);
+      if (!LEAD_STOP_SET[w[i]] && out.length >= 2) break;
+    }
+    if (out.length < 2 || out.every(function (x) { return LEAD_STOP_SET[x]; }) || /\d/.test(out.join(""))) return "";
+    return out.join(" ");
+  }
+  function addSortRules(rules) {
+    (rules || []).forEach(function (r) {
+      if (r && typeof r[0] === "string" && KEYS.indexOf(r[1]) !== -1 && leadOf(r[0]) === r[0]) SORT_RULES[r[0]] = r[1];
+    });
+  }
+  function ruleBox(t) {
+    var n = leadNorm(t), best = "", box = null;
+    for (var lead in SORT_RULES) {
+      if ((n === lead || n.indexOf(lead + " ") === 0) && lead.length > best.length) { best = lead; box = SORT_RULES[lead]; }
+    }
+    return box;
+  }
+
   function sort(story, opts) {
     var out = { i: [], s: [], b: [], a: [], r: [] }, prev = null;
     pieces(story).forEach(function (p, idx) {
-      var k = classify(p.t, prev);
+      var k = ruleBox(p.t) || classify(p.t, prev);
       p.idx = idx;
       out[k].push(p);
       prev = k;
@@ -865,6 +903,6 @@
     return t;
   }
 
-  root.ISBAR = { learnable: learnable, addLearned: addLearned, scrub: scrub, newNumbers: newNumbers, sort: sort, missing: missing, sentences: sentences, keyWords: keyWords, clean: clean,
+  root.ISBAR = { leadOf: leadOf, addSortRules: addSortRules, learnable: learnable, addLearned: addLearned, scrub: scrub, newNumbers: newNumbers, sort: sort, missing: missing, sentences: sentences, keyWords: keyWords, clean: clean,
     spell: spell, addMedical: addMedical, addCommon: addCommon };
 })(typeof window !== "undefined" ? window : globalThis);

@@ -97,3 +97,21 @@ test("the shipped learned.js loads and every pair passes the check", () => {
   assert.ok(Array.isArray(list));
   assert.deepStrictEqual(plain(load().learnable(list)), list);
 });
+
+test("sorting rules the user teaches on the phone", () => {
+  const I = load();
+  assert.strictEqual(I.leadOf("CT head shows a small bleed."), "ct head");
+  assert.strictEqual(I.leadOf("She is on apixaban for AF."), "on apixaban");
+  assert.strictEqual(I.leadOf("He has extreme pain in the arm."), "extreme pain");
+  assert.strictEqual(I.leadOf("A 35-year-old man hit by a car."), "");   // numbers: no rule
+  assert.strictEqual(I.leadOf("She is."), "");                          // nothing meaningful
+  const story = "72 yo man fell at home. Lives alone with his wife. CT head shows small SDH. Could you review?";
+  assert.match(plain(I.sort(story)).b, /Lives alone/);
+  I.addSortRules([["lives alone", "s"], ["bad", "s"], ["ct head", "x"]]);   // bad ones ignored
+  const r = plain(I.sort(story));
+  assert.match(r.s, /Lives alone/);
+  assert.strictEqual(r.b, "");
+  assert.match(r.a, /CT head/);
+  // the same lead after a polish-added subject still matches
+  assert.match(plain(I.sort("Fell at home. He lives alone now.", { polish: true })).s, /lives alone/i);
+});

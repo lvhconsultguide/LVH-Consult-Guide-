@@ -6,6 +6,8 @@ copies it, checks it and publishes it by itself.
 
 You never need to edit the website. You only edit the Word file.
 
+**Short on time? Use the one-page [checklist](docs/CHECKLIST.md)**: what runs by itself, your weekly/monthly ticks, and what to do when something breaks.
+
 ## Quick reference — where everything lives
 
 Everything is owned by the single shared role account **`lvhconsultguide@gmail.com`** (costs **\$0/month**, no paid subscriptions):

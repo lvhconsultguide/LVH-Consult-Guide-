@@ -1,0 +1,74 @@
+name: Uptime check
+
+# Every 3 hours: checks the live site, the guide data, "Tidy with AI" and shared learning.
+# If something is down it opens (or updates) a "Site down" issue, so GitHub emails the owner.
+# When everything is fine again it closes that issue. Free: this repository is public.
+on:
+  schedule:
+    - cron: "41 */3 * * *"
+  workflow_dispatch:
+
+permissions:
+  issues: write
+
+concurrency:
+  group: uptime
+  cancel-in-progress: true
+
+env:
+  SITE: https://lvh-consult-guide.vercel.app
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the live site
+        id: check
+        run: |
+          fail=""
+          get() { curl -fsS --retry 2 --retry-delay 20 --max-time 20 "$SITE$1"; }
+          get / | grep -q "LVH Consult Guide" || fail="$fail\n- Home page didn't load"
+          if get /data/guide.json > guide.json; then
+            n=$(jq '.specialties | length' guide.json 2>/dev/null || echo 0)
+            [ "$n" -ge 30 ] || fail="$fail\n- guide.json has $n specialties (expected 30+)"
+            synced=$(jq -r '.synced_at // empty' guide.json)
+            if [ -n "$synced" ]; then
+              age=$(( ( $(date +%s) - $(date -d "$synced" +%s) ) / 86400 ))
+              [ "$age" -le 10 ] || fail="$fail\n- The guide was last synced $age days ago (the weekly sync may be failing)"
+            fi
+          else
+            fail="$fail\n- guide.json didn't load"
+          fi
+          get /sw.js | grep -q "consult-guide-" || fail="$fail\n- sw.js (offline support) didn't load"
+          get /api/tidy | grep -q '"ready":true' || fail="$fail\n- Tidy with AI is not ready (GEMINI_API_KEY missing in Vercel?)"
+          get /api/learn | grep -q '"ready":true' || fail="$fail\n- Shared learning is not ready (LEARN_GITHUB_TOKEN missing or expired in Vercel?)"
+          if [ -n "$fail" ]; then
+            printf "Problems found:$fail\n" | tee "$RUNNER_TEMP/problems.md"
+            echo "down=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "All checks passed"
+            echo "down=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Open or update the "Site down" issue
+        if: steps.check.outputs.down == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh label create site-down --color B42318 --description "Uptime check failed" -R "$GITHUB_REPOSITORY" 2>/dev/null || true
+          body="$(cat "$RUNNER_TEMP/problems.md")
+
+          Checked $(date -u '+%Y-%m-%d %H:%M UTC'). Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID
+          What to do: docs/CHECKLIST.md \"If something breaks\". This issue closes itself when the site is fine again."
+          n=$(gh issue list -R "$GITHUB_REPOSITORY" --label site-down --state open --json number --jq '.[0].number')
+          if [ -n "$n" ]; then gh issue comment "$n" -R "$GITHUB_REPOSITORY" --body "$body"
+          else gh issue create -R "$GITHUB_REPOSITORY" --title "Site down or not working fully" --label site-down --body "$body"; fi
+
+      - name: Close the "Site down" issue when fine again
+        if: steps.check.outputs.down == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for n in $(gh issue list -R "$GITHUB_REPOSITORY" --label site-down --state open --json number --jq '.[].number'); do
+            gh issue close "$n" -R "$GITHUB_REPOSITORY" --comment "Uptime check passed again at $(date -u '+%Y-%m-%d %H:%M UTC')."
+          done

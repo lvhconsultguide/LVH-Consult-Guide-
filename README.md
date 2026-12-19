@@ -8,7 +8,7 @@ Content comes from the *JMO Specialty Consult & Referral Guide* (.docx in Google
 A weekly GitHub Action converts it and checks it; when it passes, the new data is committed and
 Vercel publishes it at <https://lvh-consult-guide.vercel.app>.
 **The Word file is the only place content is edited.** Maintainers who don't code should
-read [HANDOVER.md](HANDOVER.md).
+read [HANDOVER.md](HANDOVER.md) (or the one-page [docs/CHECKLIST.md](docs/CHECKLIST.md)).
 
 Not endorsed by SWSLHD or NSW Health.
 
