@@ -2,9 +2,9 @@ name: Daily sync
 
 # Copies the guide from Google Drive each morning, converts it, checks it, and publishes
 # only if every check passes: the sync commits data/guide.json to main and Vercel publishes
-# every commit on main. When nothing changed, it only commits a heartbeat once synced_at
-# is >= 6 days old (keeping the site well inside STALE_DAYS without noisy daily commits).
-# If anything fails, the live site is left as it is and a "Sync failed" issue is opened.
+# every commit on main. Even when nothing changed, it commits the updated synced_at date so
+# the footer's "Checked <date>" stays current every day. If anything fails, the live site is
+# left as it is and a "Sync failed" issue is opened.
 on:
   schedule:
     - cron: "0 19 * * *"   # Daily 06:00 Sydney in summer (AEDT), 05:00 in winter (AEST)
@@ -87,33 +87,10 @@ jobs:
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
 
-      # Commit immediately whenever the guide changed. On no-change days, only commit a
-      # heartbeat once synced_at is >= 6 days old (or on manual run) so synced_at stays fresh
-      # without creating noisy daily commits or unnecessary Vercel rebuilds.
+      # Commits every day, even when the guide didn't change: the fresh synced_at shows
+      # JMOs that the site was checked today (while "Original guide edited" keeps the Drive date).
       - name: Commit the new guide
         run: |
-          should_commit="${{ steps.summary.outputs.changed }}"
-          if [ "$should_commit" != "true" ]; then
-            if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-              should_commit="true"
-            else
-              should_commit="$(python3 -c '
-import json
-from datetime import datetime, timezone
-try:
-    s = json.load(open("data/guide.json")).get("synced_at", "")
-    dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
-    age = (datetime.now(timezone.utc) - dt).total_seconds() / 86400
-    print("true" if age >= 6 else "false")
-except Exception:
-    print("true")
-')"
-            fi
-          fi
-          if [ "$should_commit" != "true" ]; then
-            echo "No changes in the guide and synced_at is still recent; skipping commit."
-            exit 0
-          fi
           if [ "${{ steps.summary.outputs.changed }}" = "true" ]; then
             python converter/summarise.py data/guide.json "$RUNNER_TEMP/guide.json" --changelog CHANGELOG.md > /dev/null
             { echo "Sync guide ($(cut -c1-10 "$RUNNER_TEMP/modified.txt"))"; echo; cat "$RUNNER_TEMP/summary.txt"; } > "$RUNNER_TEMP/msg.txt"

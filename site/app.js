@@ -169,7 +169,7 @@
     var shot = screenshotLink(subject);
     return h("footer", { class: "foot" },
       h("p", null, DISCLAIMER),
-      h("p", null, "Guide last updated " + fmtDate(guide && guide.source_modified) + "."),
+      h("p", null, "Original guide edited " + fmtDate(guide && guide.source_modified) + " · Checked " + fmtDate(guide && guide.synced_at) + "."),
       offlineNote(),
       h("div", { class: "links" }, correctionLink(subject), shot ? shot.btn : null,
         onAbout ? null : h("a", hashLink("/#/about"), "About this guide")),

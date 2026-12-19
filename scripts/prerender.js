@@ -161,7 +161,7 @@ function correctionUrl(subject) {
   return url;
 }
 const footer = (subject) => `<footer class="foot"><p>${esc(DISCLAIMER)}</p>` +
-  `<p>Guide last updated ${esc(fmtDate(guide.source_modified))}.</p>` +
+  `<p>Original guide edited ${esc(fmtDate(guide.source_modified))} · Checked ${esc(fmtDate(guide.synced_at))}.</p>` +
   `<div class="links"><a href="${esc(correctionUrl(subject))}" target="_blank" rel="noopener">Report a correction</a>` +
   (CFG.SOURCE_URL ? `<a href="${esc(CFG.SOURCE_URL)}" target="_blank" rel="noopener">Full original guide</a>` : "") +
   `<a href="/#/about">About this guide</a></div></footer>`;

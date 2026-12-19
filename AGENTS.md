@@ -67,7 +67,7 @@ personal username). Don't re-add a Pages deploy.
 | Offline badge, search | The footer shows "✓ Saved on this phone: works without signal" once the service worker controls the page and the shell + guide are cached, or a red "No signal" line when offline. Search: `SEARCH_ALIASES` also holds problem words (search ranking only); text hits rank by number of mentions; with no match, `suggestQuery()` swaps unknown words for the nearest guide/alias word (edit distance 1, or 2 for 8+ letters) and says "Showing results for …". |
 | `.github/workflows/uptime.yml` | Every 3 hours: home page, guide.json (≥30 specialties, synced ≤10 days ago), sw.js, `/api/tidy` and `/api/learn` ready. Opens/comments a `site-down` issue on failure and closes it when fine. What to do: `docs/CHECKLIST.md` (one-page maintainer checklist). |
 | `vercel.json` | Vercel build settings and cache headers (`sw.js` and `data/` are `no-cache`). |
-| `.github/workflows/` | `sync.yml` (daily sync, heartbeat every ≥6 days when unchanged, opens/updates `sync-failed` on failure and `guide-warnings` on non-blocking warnings), `ci.yml` (tests on every push). |
+| `.github/workflows/` | `sync.yml` (daily sync, updates `synced_at` daily, opens/updates `sync-failed` on failure and `guide-warnings` on non-blocking warnings), `ci.yml` (tests on every push). |
 
 ### Tap-to-call rule
 - 5 digits starting with 8 → `tel:02873` + number (`EXT_PREFIX = "873"` in `site/config.js`
@@ -142,10 +142,8 @@ python converter/guards.py /tmp/guide.json --previous data/guide.json
   `nephrology`, `maxfax`, `aps`, `mtp`, `ctvs`, etc.) for search ranking only; clinical text is never altered.
 
 ## Freshness, "What changed" and sync checks
-- The sync runs daily and commits immediately when the guide changes; on unchanged days it commits a
-  heartbeat once `synced_at` is ≥6 days old so `synced_at` stays well inside `STALE_DAYS` (config.js, 10).
-  The date is shown once, in the footer ("Guide last updated …"). The home page shows a
-  red "may be out of date" warning when `synced_at` is older than `STALE_DAYS` (10).
+- The sync runs daily and commits `synced_at` every morning (so the footer's "Original guide edited … · Checked …" stays current even on unchanged days). The home page shows a
+  red "may be out of date" warning when `synced_at` is older than `STALE_DAYS` (config.js, 10).
 - `summarise.py --write` adds a `changes` block to guide.json: per specialty, the contact lines
   added and removed. The app shows it for 14 days (home card + a note on the specialty page).
   A no-change sync keeps the previous block.
