@@ -1126,6 +1126,9 @@
 
     var script = h("div", { class: "call-script", "aria-live": "polite" });
     var gaps = h("div", { class: "call-gaps" });
+    // The specialty's "have ready" items not yet in the story or ticked: shown above the story and
+    // dictation, so people see what to cover before they start talking.
+    var coverage = h("div", { class: "call-gaps" });
     var copyLabel = h("span", null, "Copy script");
     var savedNote = h("p", { class: "small call-saved" });
     var timer = null;
@@ -1163,9 +1166,11 @@
       var all = CALL_FIELDS.map(function (k) { return fields[k].value; }).join(" \n ");
       // Items ticked in "Have ready before you call" count as covered.
       var done = ticked();
-      var miss = all.trim() ? ISBAR.missing(hintItems, all).filter(function (t) { return done.indexOf(t) === -1; }) : [];
-      var wasOpen = gaps.querySelector("details[open]") !== null;
+      var written = !!all.trim();
+      var miss = (written ? ISBAR.missing(hintItems, all) : hintItems.slice()).filter(function (t) { return done.indexOf(t) === -1; });
+      var wasOpen = coverage.querySelector("details[open]") !== null;
       gaps.textContent = "";
+      coverage.textContent = "";
       // Once something is written, name the ISBAR boxes still empty (a forgotten ask is the usual one).
       var EMPTY_HINT = { i: "Introduction (who you are)", s: "Situation (what is happening now)", b: "Background (relevant history)",
         a: "Assessment (findings and what you think)", r: "Recommendation (what you want from them)" };
@@ -1176,8 +1181,9 @@
           emptyBoxes.map(function (k) { return EMPTY_HINT[k]; }).join(", ") + "."));
       }
       if (miss.length) {
-        add(gaps, h("details", { class: "call-missing", open: wasOpen || null },
-          h("summary", null, s.name + " also asks for (" + miss.length + " not mentioned or ticked yet)"),
+        add(coverage, h("details", { class: "call-missing", open: wasOpen || null },
+          h("summary", null, written ? s.name + " also asks for (" + miss.length + " not mentioned or ticked yet)"
+            : s.name + " asks for (" + miss.length + "): cover these in your story"),
           h("p", { class: "small" }, "Checked by keyword, so it can miss other wording. Ticking an item in “Have ready before you call” also clears it here."),
           bullets(miss)));
       }
@@ -1659,6 +1665,7 @@
         h("p", { class: "note mt4" }, "Start with your question, then type or dictate the story in any order and sort it into ISBAR."),
         h("p", { class: "call-privacy small" }, h("strong", null, "De-identify only: "), "do not enter patient name, MRN, or date of birth."),
         questionBox(),
+        coverage,
         area("story", "The story", null, 6, "e.g. 72 yo man, bed 12, new chest pain since 3am. Background IHD… On exam HR 112… Could you review?"),
         h("div", { class: "call-actions" }, micBtn, kbBtn, sortBtn, aiBtn),
         aiPanel,
