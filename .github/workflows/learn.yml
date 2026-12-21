@@ -1,6 +1,7 @@
 name: Learn words
 
-# Adds word fixes from "Tidy with AI" to site/learned.js so every phone fixes them offline.
+# Adds word fixes from "Tidy with AI" to site/learned.js so every phone fixes them offline, and
+# missed-search reports agreed by 2 people to site/searchwords.js so search finds the right team.
 # Phones post word pairs (never stories) via api/learn.js as comments on the "learned-words" issue;
 # a pair is added once at least 2 tidies reported it and it passes the app's medical-word check.
 # To remove a bad fix: delete its comments on the issue, then run this workflow by hand.
@@ -23,23 +24,25 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Read the learned-words issue
+      - name: Read the learned-words and search-misses issues
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          n=$(gh api "repos/${{ github.repository }}/issues?labels=learned-words&state=all&per_page=1" --jq '.[0].number // empty')
-          echo "[]" > "$RUNNER_TEMP/comments.json"
-          if [ -n "$n" ]; then
-            page=1; echo "[]" > "$RUNNER_TEMP/all.json"
+          read_issue() {   # $1 = label, $2 = output file
+            n=$(gh api "repos/${{ github.repository }}/issues?labels=$1&state=all&per_page=1" --jq '.[0].number // empty')
+            echo "[]" > "$2"
+            [ -z "$n" ] && return 0
+            page=1
             while :; do
               gh api "repos/${{ github.repository }}/issues/$n/comments?per_page=100&page=$page" > "$RUNNER_TEMP/p.json"
               [ "$(jq length "$RUNNER_TEMP/p.json")" = 0 ] && break
-              jq -s 'add' "$RUNNER_TEMP/all.json" "$RUNNER_TEMP/p.json" > "$RUNNER_TEMP/m.json" && mv "$RUNNER_TEMP/m.json" "$RUNNER_TEMP/all.json"
+              jq -s 'add' "$2" "$RUNNER_TEMP/p.json" > "$RUNNER_TEMP/m.json" && mv "$RUNNER_TEMP/m.json" "$2"
               page=$((page+1))
             done
-            mv "$RUNNER_TEMP/all.json" "$RUNNER_TEMP/comments.json"
-          fi
-          echo "Comments read: $(jq length "$RUNNER_TEMP/comments.json")"
+          }
+          read_issue learned-words "$RUNNER_TEMP/comments.json"
+          read_issue search-misses "$RUNNER_TEMP/search.json"
+          echo "Word-fix comments: $(jq length "$RUNNER_TEMP/comments.json"), missed-search comments: $(jq length "$RUNNER_TEMP/search.json")"
 
       - name: Build site/learned.js
         run: |
@@ -49,11 +52,19 @@ jobs:
           node --test tests/isbar.test.js
           echo "Learned pairs: $(grep -c '^  \[' site/learned.js || true)" >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Build site/searchwords.js
+        run: |
+          node scripts/make_searchwords.js "$RUNNER_TEMP/search.json" data/guide.json > "$RUNNER_TEMP/searchwords.js"
+          node -e 'global.window={};require(process.argv[1]);if(!Array.isArray(window.SEARCH_WORDS))process.exit(1)' "$RUNNER_TEMP/searchwords.js"
+          cp "$RUNNER_TEMP/searchwords.js" site/searchwords.js
+          node --test tests/learn.test.js
+          echo "Search words: $(grep -c '^  \[' site/searchwords.js || true)" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Commit if changed
         run: |
-          git diff --quiet site/learned.js && { echo "No change"; exit 0; }
+          git diff --quiet site/learned.js site/searchwords.js && { echo "No change"; exit 0; }
           git config user.name "consult-guide-sync[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add site/learned.js
-          git commit -m "Learned words: update word fixes from Tidy with AI"
-          git push
+          git add site/learned.js site/searchwords.js
+          git commit -m "Learned words: update word fixes and search words"
+          git pull --rebase -q origin main && git push

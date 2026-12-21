@@ -115,3 +115,47 @@ test("sorting rules the user teaches on the phone", () => {
   // the same lead after a polish-added subject still matches
   assert.match(plain(I.sort("Fell at home. He lives alone now.", { polish: true })).s, /lives alone/i);
 });
+
+test("missed searches: only short search words go out, and 2 agreeing reports add a search word", async () => {
+  const learn = require("../api/learn.js");
+  const c = learn.cleanSearch;
+  assert.deepStrictEqual(c({ q: "  PV  Bleed ", id: "obstetrics" }), { q: "pv bleed", id: "obstetrics" });
+  assert.strictEqual(c({ q: "mrn 1234567", id: "renal" }), null);          // long numbers never sent
+  assert.strictEqual(c({ q: "a@b.com", id: "renal" }), null);
+  assert.strictEqual(c({ q: "x".repeat(41), id: "renal" }), null);
+  assert.strictEqual(c({ q: "chest pain", id: "../etc" }), null);
+
+  process.env.LEARN_GITHUB_TOKEN = "test-token";
+  const posted = [];
+  global.fetch = async (url, opts) => {
+    posted.push({ url, body: opts.body });
+    const json = /\/issues\?/.test(url) ? [{ number: 9 }] : { id: 1 };
+    return { ok: true, status: 200, json: async () => json };
+  };
+  const res = await new Promise((ok) => {
+    const r = { setHeader() {}, end(b) { ok({ status: this.statusCode, body: JSON.parse(b) }); } };
+    learn({ method: "POST", headers: { origin: "https://x.example", host: "x.example" }, body: { search: { q: "pv bleed", id: "obstetrics" } } }, r);
+  });
+  assert.deepStrictEqual(res.body, { saved: 1 });
+  assert.ok(posted.some((p) => /labels=search-misses/.test(p.url)));
+  assert.match(JSON.parse(posted.find((p) => /\/issues\/9\/comments$/.test(p.url)).body).body, /"q":"pv bleed","id":"obstetrics"/);
+  delete process.env.LEARN_GITHUB_TOKEN;
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "miss-"));
+  const guide = path.join(dir, "g.json"), f = path.join(dir, "c.json");
+  fs.writeFileSync(guide, JSON.stringify({ specialties: [{ id: "obstetrics", name: "Obstetrics" }, { id: "renal", name: "Renal" }] }));
+  const cm = (x) => ({ body: "```json\n" + JSON.stringify(x) + "\n```" });
+  fs.writeFileSync(f, JSON.stringify([
+    cm({ q: "pv bleed", id: "obstetrics" }), cm({ q: "PV bleed", id: "obstetrics" }),
+    cm({ q: "hyperk", id: "renal" }),                                   // only 1 report
+    cm({ q: "gone", id: "deleted-team" }), cm({ q: "gone", id: "deleted-team" }),   // no such specialty
+    cm({ q: "renal", id: "obstetrics" }), cm({ q: "renal", id: "obstetrics" }),     // a specialty's own name
+  ]));
+  const out = execFileSync("node", [path.join(__dirname, "../scripts/make_searchwords.js"), f, guide], { encoding: "utf8" });
+  const ctx = { window: {} };
+  vm.runInNewContext(out, ctx);
+  assert.deepStrictEqual(plain(ctx.window.SEARCH_WORDS), [["pv bleed", "obstetrics"]]);
+  const shipped = { window: {} };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../site/searchwords.js"), "utf8"), shipped);
+  assert.ok(Array.isArray(shipped.window.SEARCH_WORDS));
+});

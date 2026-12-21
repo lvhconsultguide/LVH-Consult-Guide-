@@ -299,7 +299,48 @@
     SEARCH_ALIASES.forEach(function (pair) {
       if (id === pair[0] || id.indexOf(pair[0] + "-") === 0) out = out.concat(pair[1]);
     });
+    // Words people reported when search missed: agreed by 2 reports (searchwords.js, every phone),
+    // or reported on this phone (lvh-searchwords). Search only; guide text is never changed.
+    (window.SEARCH_WORDS || []).concat(readList(SEARCH_KEY)).forEach(function (w) {
+      if (w && w[1] === id && typeof w[0] === "string") out.push(w[0]);
+    });
     return out;
+  }
+  // "Didn't find the right team?": the user picks the specialty they meant. Saved on this phone at
+  // once and sent (search words and specialty only) so search can learn it for everyone.
+  var SEARCH_KEY = "lvh-searchwords";
+  function cleanMiss(q) {
+    q = String(q || "").toLowerCase().replace(/\s+/g, " ").trim();
+    if (q.length < 2 || q.length > 40 || q.split(" ").length > 5 || /[^a-z0-9 &#\/'+-]/.test(q) || /\d{3,}/.test(q)) return "";
+    return q;
+  }
+  function missedSearch(query, found) {
+    var q = cleanMiss(query);
+    if (!q || !guide) return null;
+    var list = guide.specialties.slice().sort(function (a, b) { return a.name.localeCompare(b.name); });
+    var pick = h("select", { id: "miss-pick", class: "miss-pick" },
+      h("option", { value: "" }, "Choose the specialty…"),
+      list.map(function (sp) { return h("option", { value: sp.id }, sp.name); }));
+    var send = h("button", { type: "button", class: "call-btn primary", onclick: function () {
+      var sp = list.filter(function (x) { return x.id === pick.value; })[0];
+      if (!sp) { pick.focus(); return; }
+      var mine = readList(SEARCH_KEY).filter(function (w) { return !(w[0] === q && w[1] === sp.id); });
+      writeList(SEARCH_KEY, mine.concat([[q, sp.id]]).slice(-200));
+      buildIndex();
+      if (window.fetch) fetch("/api/learn", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ search: { q: q, id: sp.id } }) }).catch(function () {});
+      inner.textContent = "";
+      add(inner, h("p", { class: "small", role: "status" }, "Thanks. “" + q + "” now finds ", h("a", specialtyLink(sp.id), sp.name),
+        " on this phone, and for everyone once another person reports the same."));
+    } }, "Send");
+    var inner = h("div", null,
+      h("label", { for: "miss-pick", class: "small" }, "Which specialty should “" + q + "” find?"),
+      pick,
+      h("div", { class: "call-actions" }, send),
+      h("p", { class: "small" }, "Only your search words and the specialty you pick are sent, to improve search. Don’t type patient details."));
+    return h("details", { class: "card miss" },
+      h("summary", null, h("span", null, found ? "Not the team you wanted? Tell us" : "Tell us which team you were looking for"), icon("chevron", 18)),
+      inner);
   }
   function escRe(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
   // Short queries (<=3 chars, e.g. "id", "ir", "icu", "ent", "o&g", "car") match at
@@ -771,6 +812,7 @@
         }
         if (!res.length) {
           add(body, h("p", { class: "empty", role: "status" }, "No matches for “" + state.query.trim() + "”. Try a specialty name or a word like ‘PICC’."));
+          add(body, missedSearch(state.query, false));
           return;
         }
         var shownQ = alt || state.query;
@@ -785,6 +827,7 @@
           resultLinks.push(a);
           return h("li", null, a);
         })));
+        add(body, missedSearch(state.query, true));
         return;
       }
       var tabs = h("div", { class: "tabs", role: "tablist", "aria-label": "Specialty groups" }, TABS.map(function (t) {
@@ -1746,9 +1789,10 @@
           h("h2", null, "Privacy & AI"),
           h("ul", { class: "mt8" },
             h("li", null, h("strong", null, "No tracking: "), "there are no logins, cookies, or analytics."),
-            h("li", null, h("strong", null, "Stays on this phone: "), "pinned specialties, checklist ticks (kept for this tab session only and cleared after 30 minutes or on Reset), your “Prepare your call” notes (auto-deleted 12 hours after your last edit or on Clear all), and personal ISBAR sorting rules."),
+            h("li", null, h("strong", null, "Stays on this phone: "), "pinned specialties, checklist ticks (kept for this tab session only and cleared after 30 minutes or on Reset), your “Prepare your call” notes (auto-deleted 12 hours after your last edit or on Clear all), personal ISBAR sorting rules, and missed-search words you reported."),
             h("li", null, h("strong", null, "Optional “Tidy with AI”: "), "only runs when you tap it and confirm Send. Before sending, the app strips common identifiers (names, MRNs, Medicare numbers, dates of birth, phone numbers and emails) and shows the exact text. It posts that text to Google Gemini’s free service, which may use it to improve Google’s products—never include patient details."),
             h("li", null, h("strong", null, "Shared word fixes: "), "medical word pairs corrected by AI or when you tap Remember (for example “funeral fracture” → “humeral fracture”—never your story) are stored on this phone and shared so “Sort into ISBAR” improves offline for everyone."),
+            h("li", null, h("strong", null, "Missed searches: "), "if search doesn’t find the right team and you tell it which one you meant, your search words and that specialty (nothing else) are saved on this phone and shared to improve search for everyone."),
             h("li", null, h("strong", null, "Dictation: "), "using Dictate or your keyboard mic uses your phone’s speech service (Apple or Google), which may process audio on their servers."))),
         learntCard(),
         installSteps(),

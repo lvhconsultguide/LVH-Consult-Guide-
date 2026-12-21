@@ -7,7 +7,7 @@ Everything costs **$0** and lives under **`lvhconsultguide@gmail.com`**. Longer 
 | When | What | You hear about it if it fails |
 |---|---|---|
 | Every Monday ~06:00 | **Weekly sync**: copies the Word guide, checks it, publishes it | "Sync failed" issue + email |
-| Every morning ~07:17 | **Learn words**: adds word fixes reported by 2+ phones to the app | Failed Action email |
+| Every morning ~07:17 | **Learn words**: adds word fixes reported by 2+ phones, and missed-search words 2 people agree on, to the app | Failed Action email |
 | Every 3 hours | **Uptime check**: site, guide data, Tidy with AI, shared learning | "Site down" issue + email (closes itself when fixed) |
 | Every push | **CI** tests, then Vercel publishes | Failed Action email |
 
@@ -19,6 +19,7 @@ Everything costs **$0** and lives under **`lvhconsultguide@gmail.com`**. Longer 
 
 **Every month (5 min)**
 - [ ] Open the app on your phone: search a specialty, tap a number, try Prepare your call.
+- [ ] Glance at the [search-misses issue](https://github.com/lvhconsultguide/LVH-Consult-Guide-/issues?q=label%3Asearch-misses): what people searched for and couldn't find. A wrong one: delete its comments and run **Learn words**. A good one you want now: add it to `SEARCH_ALIASES` in `site/app.js` (or ask an AI tool to).
 - [ ] Glance at the [learned-words issue](https://github.com/lvhconsultguide/LVH-Consult-Guide-/issues/2). If a fix looks wrong, delete its comments and run **Actions → Learn words → Run workflow**.
 
 **When GitHub emails "token expiring"**

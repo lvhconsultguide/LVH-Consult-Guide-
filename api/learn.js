@@ -42,13 +42,32 @@ async function gh(path, opts, token) {
   return res.json();
 }
 
-async function issueNumber(token) {
-  const open = await gh("/issues?state=open&per_page=1&labels=" + LABEL, { method: "GET" }, token);
+const ISSUES = {
+  [LABEL]: { title: "Learned words (from Tidy with AI)",
+    body: "Word fixes reported by the app after \"Tidy with AI\" or a user's own correction (word pairs only, never stories). " +
+      "The Learn words workflow adds pairs reported at least twice to site/learned.js. Don't close this issue." },
+  "search-misses": { title: "Missed searches (problem words to add)",
+    body: "Searches that didn't find the right specialty, with the specialty the user picked (search words only). " +
+      "The Learn words workflow adds a word to site/searchwords.js once 2 reports agree. Don't close this issue." }
+};
+async function issueNumber(token, label) {
+  label = label || LABEL;
+  const open = await gh("/issues?state=open&per_page=1&labels=" + label, { method: "GET" }, token);
   if (open.length) return open[0].number;
-  const made = await gh("/issues", { method: "POST", body: JSON.stringify({ title: "Learned words (from Tidy with AI)", labels: [LABEL],
-    body: "Word fixes reported by the app after \"Tidy with AI\" (word pairs only, never stories). " +
-      "The Learn words workflow adds pairs reported at least twice to site/learned.js. Don't close this issue." }) }, token);
+  const made = await gh("/issues", { method: "POST", body: JSON.stringify({ title: ISSUES[label].title, labels: [label], body: ISSUES[label].body }) }, token);
   return made.number;
+}
+
+// A missed search: what was typed and which specialty the user meant. Search words only: no numbers
+// that could be an MRN or date, no emails, short.
+function cleanSearch(x) {
+  if (!x || typeof x !== "object") return null;
+  const q = String(x.q || "").toLowerCase().replace(/\s+/g, " ").trim();
+  const id = String(x.id || "");
+  if (q.length < 2 || q.length > 40 || q.split(" ").length > 5) return null;
+  if (/[^a-z0-9 &#\/'+-]/.test(q) || /\d{3,}/.test(q)) return null;
+  if (!/^[a-z0-9-]{2,60}$/.test(id)) return null;
+  return { q, id };
 }
 
 async function handler(req, res) {
@@ -68,6 +87,17 @@ async function handler(req, res) {
 
   let body;
   try { body = await readBody(req); } catch (e) { return send(res, 400, { error: "Bad request." }); }
+  const miss = cleanSearch(body.search);
+  if (miss) {
+    try {
+      const n = await issueNumber(token, "search-misses");
+      await gh("/issues/" + n + "/comments", { method: "POST", body: JSON.stringify({ body: "```json\n" + JSON.stringify(miss) + "\n```" }) }, token);
+      return send(res, 200, { saved: 1 });
+    } catch (e) {
+      console.error("search miss failed:", e.status || e.name);
+      return send(res, 502, { error: "Couldn't save." });
+    }
+  }
   const pairs = cleanPairs(body.pairs);
   if (!pairs.length) return send(res, 200, { saved: 0 });
   try {
@@ -100,3 +130,4 @@ function send(res, status, obj) {
 
 module.exports = handler;
 module.exports.cleanPairs = cleanPairs;
+module.exports.cleanSearch = cleanSearch;

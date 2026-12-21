@@ -149,6 +149,7 @@ ${body}
 <script src="/words.js"></script>
 <script src="/medwords.js"></script>
 <script src="/learned.js"></script>
+<script src="/searchwords.js"></script>
 <script src="/isbar.js"></script>
 <script src="/app.js"></script>
 </body>
