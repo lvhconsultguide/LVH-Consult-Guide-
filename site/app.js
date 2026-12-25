@@ -1040,7 +1040,6 @@
       var reset = h("button", { type: "button", class: "reset", onclick: function () {
         boxes.forEach(function (b) { b.checked = false; });
         ticks = 0; updateCount(); persistChecks();
-        if (callCard) callCard._refresh();
       } }, "Reset ticks");
       var resetBar = h("div", { class: "check-bar", hidden: true }, reset);
       var n = 0;
@@ -1054,9 +1053,7 @@
             var box = h("input", { type: "checkbox", id: idc, checked: checked || null, onchange: function (e) {
               ticks += e.target.checked ? 1 : -1;
               updateCount(); persistChecks();
-              if (callCard) callCard._refresh();
             } });
-            box._item = t;
             boxes.push(box);
             return h("label", { for: idc }, box, h("span", null, richText(t)));
           })),
@@ -1082,9 +1079,7 @@
       });
     }
 
-    callCard = callBuilder(s, function () {
-      return (typeof boxes === "undefined" ? [] : boxes).filter(function (b) { return b.checked; }).map(function (b) { return b._item; });
-    });
+    callCard = callBuilder(s);
     parts.push(callCard);
 
     render([
@@ -1099,9 +1094,8 @@
    * (site/isbar.js, keyword rules, no AI or network), edit, then read or copy the script. */
   var callResize = null, callHidden = null;
   var URGENCY = ["Now", "Within the hour", "Today", "Non-urgent"];
-  function callBuilder(s, ticked) {
+  function callBuilder(s) {
     var saved = readCalls()[s.id] || {};
-    ticked = ticked || function () { return []; };
     var BOXES = [
       ["i", "Identify", "You (name, role, team) and where the patient is (ward, bed)."],
       ["s", "Situation", "Why you are calling, in one sentence."],
@@ -1117,9 +1111,6 @@
       ta.style.height = (ta.scrollHeight + 2) + "px";
     }
     function fitAll() { areas.forEach(fit); }
-    var hintItems = byKind(s, "history").concat(byKind(s, "exam"), byKind(s, "results"))
-      .reduce(function (all, sec) { return all.concat(sec.items); }, []);
-
     function area(key, label, hint, rows, placeholder) {
       var idc = "call-" + key;
       var ta = h("textarea", { id: idc, rows: String(rows), class: "call-input", placeholder: placeholder || null,
@@ -1169,9 +1160,6 @@
 
     var script = h("div", { class: "call-script", "aria-live": "polite" });
     var gaps = h("div", { class: "call-gaps" });
-    // The specialty's "have ready" items not yet in the story or ticked: shown above the story and
-    // dictation, so people see what to cover before they start talking.
-    var coverage = h("div", { class: "call-gaps" });
     var copyLabel = h("span", null, "Copy script");
     var savedNote = h("p", { class: "small call-saved" });
     var timer = null;
@@ -1206,14 +1194,7 @@
       }
       copyBtn.hidden = !text;
       readBtn.hidden = !text;
-      var all = CALL_FIELDS.map(function (k) { return fields[k].value; }).join(" \n ");
-      // Items ticked in "Have ready before you call" count as covered.
-      var done = ticked();
-      var written = !!all.trim();
-      var miss = (written ? ISBAR.missing(hintItems, all) : hintItems.slice()).filter(function (t) { return done.indexOf(t) === -1; });
-      var wasOpen = coverage.querySelector("details[open]") !== null;
       gaps.textContent = "";
-      coverage.textContent = "";
       // Once something is written, name the ISBAR boxes still empty (a forgotten ask is the usual one).
       var EMPTY_HINT = { i: "Introduction (who you are)", s: "Situation (what is happening now)", b: "Background (relevant history)",
         a: "Assessment (findings and what you think)", r: "Recommendation (what you want from them)" };
@@ -1222,14 +1203,6 @@
       if (emptyBoxes.length) {
         add(gaps, h("p", { class: "small call-empty" }, h("strong", null, "Still empty: "),
           emptyBoxes.map(function (k) { return EMPTY_HINT[k]; }).join(", ") + "."));
-      }
-      if (miss.length) {
-        // Collapsed by default; stays open only if the user opened it.
-        var things = miss.length + (miss.length === 1 ? " thing" : " things");
-        add(coverage, h("details", { class: "call-missing", open: wasOpen || null },
-          h("summary", null, s.name + (written ? " still wants to know " : " wants to know ") + things + ": tap to see the list"),
-          h("p", { class: "small" }, "Checked by keyword, so it can miss other wording. Ticking an item in “Have ready before you call” also clears it here."),
-          bullets(miss)));
       }
       var any = CALL_FIELDS.some(function (k) { return fields[k].value.trim(); });
       clearBtn.hidden = !any;
@@ -1256,15 +1229,9 @@
 
     // "Tidy with AI": optional, opt-in each time. The phone strips identifiers (ISBAR.scrub), shows the
     // exact text, and only on "Send" posts it to this site's /api/tidy, which asks Google Gemini (free
-    // tier) and returns the ISBAR boxes. Hidden unless the site has a key set (GET /api/tidy) and online.
+    // tier) and returns the ISBAR boxes. The panel says what is sent and where: keep it in step with
+    // api/tidy.js and the About page. Hidden unless the site has a key set (GET /api/tidy) and online.
     var aiBtn = h("button", { type: "button", class: "call-btn", hidden: true }, "Tidy with AI");
-    // What "Tidy with AI" sends and where, said up front in the de-identify banner (shown only when the
-    // feature is switched on). Keep this in step with api/tidy.js and the About page.
-    var aiNotice = h("span", { hidden: true }, " Everything stays on this phone, except ",
-      h("strong", null, "Tidy with AI"), ": when you tap Send, ", h("em", null, "The story"),
-      " box (with names, MRNs and dates of birth removed) and the specialty name go via this site’s server (Vercel, USA) to ",
-      h("strong", null, "Google Gemini"), "’s free service, which may keep it, use it to improve Google’s products and let people at Google read it. ",
-      "Your question and the ISBAR boxes are never sent. Medical words it corrects are shared publicly, without the story.");
     var aiWarn = h("p", { class: "ai-warn small", hidden: true });
     var aiPreview = h("p", { class: "ai-preview" });
     var aiConfirmBox = h("input", { type: "checkbox", id: "ai-phi-ok", onchange: function () {
@@ -1279,7 +1246,7 @@
     var aiPanel = h("div", { class: "ai-panel small", hidden: true },
       h("p", null, h("strong", null, "Only this text and the specialty name (“" + s.name + "”) will be sent, "),
         "via this site’s server (Vercel, USA), to Google Gemini. Google’s free service may keep it, use it to improve its products, and people at Google may read it. ",
-        "Your question and the ISBAR boxes are not sent. Don't include names, MRNs, dates of birth or anything else that identifies the patient."),
+        "Your question and the ISBAR boxes are not sent. Medical words it corrects are shared publicly, without the story. Don't include names, MRNs, dates of birth or anything else that identifies the patient."),
       aiWarn,
       aiPreview,
       aiConfirmRow,
@@ -1357,7 +1324,7 @@
     };
     if (window.fetch && navigator.onLine !== false) {
       fetch("/api/tidy", { cache: "no-store" }).then(function (r) { return r.ok ? r.json() : null; })
-        .then(function (j) { if (j && j.ready) { aiBtn.hidden = false; aiNotice.hidden = false; } }).catch(function () {});
+        .then(function (j) { if (j && j.ready) aiBtn.hidden = false; }).catch(function () {});
     }
     // Dictate: the browser's speech recognition (Safari / Chrome). The phone's speech service
     // (Apple or Google) may process the audio, as the keyboard mic does; the app itself sends nothing.
@@ -1714,9 +1681,7 @@
       h("summary", null, h("h2", { id: "call-h" }, "Prepare your call (ISBAR)"), icon("chevron", 18)),
       h("div", null,
         h("ol", { class: "call-steps", "aria-label": "Steps" }, h("li", null, "Question"), h("li", null, "Story"), h("li", null, "Sort into ISBAR")),
-        h("p", { class: "call-privacy small" }, h("strong", null, "De-identify only: "), "no patient name, MRN or date of birth.", aiNotice),
         questionBox(),
-        coverage,
         area("story", "The story", null, 6, "e.g. 72 yo man, bed 12, new chest pain since 3am. Background IHD… On exam HR 112… Could you review?"),
         h("div", { class: "call-actions" }, micBtn, kbBtn, sortBtn, aiBtn),
         aiPanel,
@@ -1734,7 +1699,6 @@
     if (callResize) window.removeEventListener("resize", callResize);
     callResize = fitAll;
     window.addEventListener("resize", callResize);
-    card._refresh = refresh;
     snapshot();
     refresh();
     requestAnimationFrame(fitAll);

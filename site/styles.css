@@ -472,10 +472,7 @@ details.card.call summary h2 { font-size: 15px; }
 .call-script { background: var(--shade); border-radius: 8px; padding: 10px 12px; margin-top: 6px; font-size: 15px; line-height: 1.5; }
 .call-script p + p { margin-top: 8px; }
 .call-script .small { margin: 0; }
-.call-missing { margin-top: 12px; font-size: 14px; }
 .call-empty { margin-top: 12px; }
-.call-missing summary { cursor: pointer; color: var(--link); font-weight: 600; min-height: 44px; display: flex; align-items: center; }
-.call-missing .bullets { padding-left: 20px; display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
 .call-saved { margin-top: 8px; }
 .call-chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .call-chip {
@@ -520,10 +517,6 @@ details.card.call summary h2 { font-size: 15px; }
 .shot-row .call-btn { text-decoration: none; display: inline-flex; align-items: center; }
 
 /* "Tidy with AI": the exact text that will be sent */
-.call-privacy {
-  margin-top: 8px; padding: 8px 10px; border-radius: 8px;
-  background: var(--shade); border-left: 3px solid var(--line-strong); color: var(--ink);
-}
 .ai-panel { margin: 8px 0; padding: 12px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--card); }
 .ai-panel[hidden] { display: none; }
 .ai-preview { margin: 8px 0; padding: 8px 10px; border-radius: 8px; background: var(--shade); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; }
