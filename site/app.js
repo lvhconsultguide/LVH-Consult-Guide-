@@ -337,7 +337,7 @@
       h("label", { for: "miss-pick", class: "small" }, "Which specialty should “" + q + "” find?"),
       pick,
       h("div", { class: "call-actions" }, send),
-      h("p", { class: "small" }, "Only your search words and the specialty you pick are sent, to improve search. Don’t type patient details."));
+      h("p", { class: "small" }, "Only your search words and the specialty you pick are sent, and shown publicly on the app’s GitHub page, to improve search. Don’t type patient details."));
     return h("details", { class: "card miss" },
       h("summary", null, h("span", null, found ? "Not the team you wanted? Tell us" : "Tell us which team you were looking for"), icon("chevron", 18)),
       inner);
@@ -1141,11 +1141,11 @@
         "e.g. Review of a 72 yo man with suspected NSTEMI for advice on management.");
       if (defineItems.length) {
         add(box, h("div", { class: "call-actions" }, h("button", { type: "button", class: "call-btn", onclick: function () {
-          if (fields.q.value.trim() && !window.confirm("Replace your question with the guide's wording?")) return;
+          if (fields.q.value.trim() && !window.confirm("Replace your question with the guide's template question?")) return;
           fields.q.value = defineItems.join(" ");
           changed();
           fields.q.focus();
-        } }, "Start from the guide's wording")));
+        } }, "Use the guide's template question")));
       }
       return box;
     }
@@ -1224,9 +1224,10 @@
           emptyBoxes.map(function (k) { return EMPTY_HINT[k]; }).join(", ") + "."));
       }
       if (miss.length) {
+        // Collapsed by default; stays open only if the user opened it.
+        var things = miss.length + (miss.length === 1 ? " thing" : " things");
         add(coverage, h("details", { class: "call-missing", open: wasOpen || null },
-          h("summary", null, written ? s.name + " also asks for (" + miss.length + " not mentioned or ticked yet)"
-            : s.name + " asks for (" + miss.length + "): cover these in your story"),
+          h("summary", null, s.name + (written ? " still wants to know " : " wants to know ") + things + ": tap to see the list"),
           h("p", { class: "small" }, "Checked by keyword, so it can miss other wording. Ticking an item in “Have ready before you call” also clears it here."),
           bullets(miss)));
       }
@@ -1257,6 +1258,13 @@
     // exact text, and only on "Send" posts it to this site's /api/tidy, which asks Google Gemini (free
     // tier) and returns the ISBAR boxes. Hidden unless the site has a key set (GET /api/tidy) and online.
     var aiBtn = h("button", { type: "button", class: "call-btn", hidden: true }, "Tidy with AI");
+    // What "Tidy with AI" sends and where, said up front in the de-identify banner (shown only when the
+    // feature is switched on). Keep this in step with api/tidy.js and the About page.
+    var aiNotice = h("span", { hidden: true }, " Everything stays on this phone, except ",
+      h("strong", null, "Tidy with AI"), ": when you tap Send, ", h("em", null, "The story"),
+      " box (with names, MRNs and dates of birth removed) and the specialty name go via this site’s server (Vercel, USA) to ",
+      h("strong", null, "Google Gemini"), "’s free service, which may keep it, use it to improve Google’s products and let people at Google read it. ",
+      "Your question and the ISBAR boxes are never sent. Medical words it corrects are shared publicly, without the story.");
     var aiWarn = h("p", { class: "ai-warn small", hidden: true });
     var aiPreview = h("p", { class: "ai-preview" });
     var aiConfirmBox = h("input", { type: "checkbox", id: "ai-phi-ok", onchange: function () {
@@ -1269,9 +1277,9 @@
     var aiSend = h("button", { type: "button", class: "call-btn primary" }, "Send");
     var aiCancel = h("button", { type: "button", class: "call-btn" }, "Cancel");
     var aiPanel = h("div", { class: "ai-panel small", hidden: true },
-      h("p", null, h("strong", null, "This exact text will be sent to Google Gemini: "),
-        "Google's free service may use it to improve its products, and people at Google may read it. ",
-        "Don't include names, MRNs, dates of birth or anything else that identifies the patient."),
+      h("p", null, h("strong", null, "Only this text and the specialty name (“" + s.name + "”) will be sent, "),
+        "via this site’s server (Vercel, USA), to Google Gemini. Google’s free service may keep it, use it to improve its products, and people at Google may read it. ",
+        "Your question and the ISBAR boxes are not sent. Don't include names, MRNs, dates of birth or anything else that identifies the patient."),
       aiWarn,
       aiPreview,
       aiConfirmRow,
@@ -1349,7 +1357,7 @@
     };
     if (window.fetch && navigator.onLine !== false) {
       fetch("/api/tidy", { cache: "no-store" }).then(function (r) { return r.ok ? r.json() : null; })
-        .then(function (j) { if (j && j.ready) aiBtn.hidden = false; }).catch(function () {});
+        .then(function (j) { if (j && j.ready) { aiBtn.hidden = false; aiNotice.hidden = false; } }).catch(function () {});
     }
     // Dictate: the browser's speech recognition (Safari / Chrome). The phone's speech service
     // (Apple or Google) may process the audio, as the keyboard mic does; the app itself sends nothing.
@@ -1705,8 +1713,8 @@
     var card = h("details", { class: "card call", open: CALL_FIELDS.some(function (k) { return (saved[k] || "").trim(); }) || null },
       h("summary", null, h("h2", { id: "call-h" }, "Prepare your call (ISBAR)"), icon("chevron", 18)),
       h("div", null,
-        h("p", { class: "note mt4" }, "Start with your question, then type or dictate the story in any order and sort it into ISBAR."),
-        h("p", { class: "call-privacy small" }, h("strong", null, "De-identify only: "), "do not enter patient name, MRN, or date of birth."),
+        h("ol", { class: "call-steps", "aria-label": "Steps" }, h("li", null, "Question"), h("li", null, "Story"), h("li", null, "Sort into ISBAR")),
+        h("p", { class: "call-privacy small" }, h("strong", null, "De-identify only: "), "no patient name, MRN or date of birth.", aiNotice),
         questionBox(),
         coverage,
         area("story", "The story", null, 6, "e.g. 72 yo man, bed 12, new chest pain since 3am. Background IHD… On exam HR 112… Could you review?"),
@@ -1790,9 +1798,9 @@
           h("ul", { class: "mt8" },
             h("li", null, h("strong", null, "No tracking: "), "there are no logins, cookies, or analytics."),
             h("li", null, h("strong", null, "Stays on this phone: "), "pinned specialties, checklist ticks (kept for this tab session only and cleared after 30 minutes or on Reset), your “Prepare your call” notes (auto-deleted 12 hours after your last edit or on Clear all), personal ISBAR sorting rules, and missed-search words you reported."),
-            h("li", null, h("strong", null, "Optional “Tidy with AI”: "), "only runs when you tap it and confirm Send. Before sending, the app strips common identifiers (names, MRNs, Medicare numbers, dates of birth, phone numbers and emails) and shows the exact text. It posts that text to Google Gemini’s free service, which may use it to improve Google’s products—never include patient details."),
-            h("li", null, h("strong", null, "Shared word fixes: "), "medical word pairs corrected by AI or when you tap Remember (for example “funeral fracture” → “humeral fracture”—never your story) are stored on this phone and shared so “Sort into ISBAR” improves offline for everyone."),
-            h("li", null, h("strong", null, "Missed searches: "), "if search doesn’t find the right team and you tell it which one you meant, your search words and that specialty (nothing else) are saved on this phone and shared to improve search for everyone."),
+            h("li", null, h("strong", null, "Optional “Tidy with AI”: "), "only runs when you tap it and confirm Send. Only the text in “The story” box and the specialty name are sent—not your question or the ISBAR boxes. Before sending, the app strips common identifiers (names, MRNs, Medicare numbers, dates of birth, phone numbers and emails) and shows you the exact text. It goes to this site’s server (Vercel, in the USA), which removes identifiers again, stores nothing and passes it to Google Gemini’s free service. Google may keep it, use it to improve its products and let people at Google read it—never include patient details."),
+            h("li", null, h("strong", null, "Shared word fixes: "), "medical word pairs corrected by AI or when you tap Remember (for example “funeral fracture” → “humeral fracture”—never your story) are stored on this phone and shared publicly (on the app’s GitHub page, as word pairs only) so “Sort into ISBAR” improves offline for everyone."),
+            h("li", null, h("strong", null, "Missed searches: "), "if search doesn’t find the right team and you tell it which one you meant, your search words and that specialty (nothing else) are saved on this phone and shared publicly (on the app’s GitHub page) to improve search for everyone."),
             h("li", null, h("strong", null, "Dictation: "), "using Dictate or your keyboard mic uses your phone’s speech service (Apple or Google), which may process audio on their servers."))),
         learntCard(),
         installSteps(),
